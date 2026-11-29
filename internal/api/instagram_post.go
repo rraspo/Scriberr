@@ -124,15 +124,17 @@ func (h *Handler) fetchInstagramPost(ctx context.Context, link, jobID string) (*
 	}
 	defer os.RemoveAll(pagesDir)
 
-	command := exec.CommandContext(ctx, "yt-dlp", withLinkProxy(h.config.LinkImportProxy, sourceInstagram,
-		"--write-pages", "--skip-download", "--ignore-errors", "--no-playlist", link)...)
+	pageArgs, cookiesUsed, cleanupCookies := h.linkYtDlpArgs(sourceInstagram,
+		"--write-pages", "--skip-download", "--ignore-errors", "--no-playlist", link)
+	command := exec.CommandContext(ctx, "yt-dlp", pageArgs...)
 	command.Dir = pagesDir
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	_ = command.Run()
+	cleanupCookies()
 
-	failure := classifyLinkFailure(sourceInstagram, stderr.String())
-	if failure.code == "rate_limited" || failure.code == "instagram_login_required" {
+	failure := withCookiesExpired(classifyLinkFailure(sourceInstagram, stderr.String()), cookiesUsed)
+	if failure.code == "rate_limited" || failure.code == "instagram_login_required" || failure.code == "instagram_cookies_expired" {
 		return nil, &failure
 	}
 
@@ -153,7 +155,8 @@ func (h *Handler) fetchInstagramPost(ctx context.Context, link, jobID string) (*
 	}
 	if media == nil {
 		logger.Warn("Instagram post page carried no media", "job_id", jobID, "stderr", stderr.String())
-		return nil, &linkFailure{http.StatusBadGateway, "instagram_login_required", "Instagram asked for a login before showing this post. Try again later."}
+		wall := withCookiesExpired(linkFailure{http.StatusBadGateway, "instagram_login_required", "Instagram asked for a login before showing this post. Try again later."}, cookiesUsed)
+		return nil, &wall
 	}
 
 	items := carouselItems(media)

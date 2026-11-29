@@ -51,6 +51,10 @@ type Config struct {
 
 	// Proxy URL yt-dlp uses for link imports only.
 	LinkImportProxy string
+
+	// Directory holding optional per-source cookie files for link imports
+	// (link-cookies-<source>). Empty means no cookies.
+	LinkCookiesDir string
 }
 
 // Load loads configuration from environment variables and .env file
@@ -87,6 +91,7 @@ func Load() *Config {
 		PowerSleepRunbook: getEnv("POWER_SLEEP_RUNBOOK", ""),
 
 		LinkImportProxy: strings.TrimSpace(getEnv("LINK_IMPORT_PROXY", "")),
+		LinkCookiesDir:  strings.TrimSpace(getEnv("LINK_COOKIES_DIR", "/run/secrets")),
 	}
 }
 

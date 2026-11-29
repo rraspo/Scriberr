@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -90,15 +91,77 @@ func withLinkProxy(proxy, source string, args ...string) []string {
 	return append([]string{"--proxy", proxy}, args...)
 }
 
+// linkCookieSources lists the sources whose yt-dlp calls carry cookies. Adding
+// a source here is all it takes to enable its cookie file.
+var linkCookieSources = map[string]bool{sourceInstagram: true}
+
+// linkYtDlpArgs returns the final yt-dlp argv for a link's source: the proxy
+// flag (see withLinkProxy) and, when the source has a readable cookie file,
+// --cookies pointing at a private temp copy. yt-dlp rewrites its cookie jar at
+// exit and the mounted secret is read-only, so it must never get the original.
+// The cleanup func removes the copy and must run after the command finishes.
+// cookiesUsed reports whether the call carries cookies. A missing file means
+// anonymous, as does a copy failure, which logs a warning without the path's
+// contents.
+func (h *Handler) linkYtDlpArgs(source string, args ...string) (argv []string, cookiesUsed bool, cleanup func()) {
+	cleanup = func() {}
+	argv = withLinkProxy(h.config.LinkImportProxy, source, args...)
+	if !linkCookieSources[source] || h.config.LinkCookiesDir == "" {
+		return argv, false, cleanup
+	}
+	original, err := os.Open(filepath.Join(h.config.LinkCookiesDir, "link-cookies-"+source))
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			logger.Warn("Link cookie file unreadable; continuing anonymously", "source", source)
+		}
+		return argv, false, cleanup
+	}
+	defer original.Close()
+
+	copyFile, err := os.CreateTemp("", "link-cookies-*.txt")
+	if err != nil {
+		logger.Warn("Could not create link cookie copy; continuing anonymously", "source", source)
+		return argv, false, cleanup
+	}
+	cleanup = func() { _ = os.Remove(copyFile.Name()) }
+	if err := copyFile.Chmod(0o600); err != nil {
+		_ = copyFile.Close()
+		cleanup()
+		logger.Warn("Could not secure link cookie copy; continuing anonymously", "source", source)
+		return argv, false, func() {}
+	}
+	_, copyErr := io.Copy(copyFile, original)
+	closeErr := copyFile.Close()
+	if copyErr != nil || closeErr != nil {
+		cleanup()
+		logger.Warn("Could not copy link cookie file; continuing anonymously", "source", source)
+		return argv, false, func() {}
+	}
+	return append([]string{"--cookies", copyFile.Name()}, argv...), true, cleanup
+}
+
+// withCookiesExpired turns an Instagram login wall into the expired-login
+// failure when the call carried cookies: a wall despite a login needs a new
+// login, not a retry.
+func withCookiesExpired(failure linkFailure, cookiesUsed bool) linkFailure {
+	if cookiesUsed && failure.code == "instagram_login_required" {
+		return linkFailure{http.StatusBadGateway, "instagram_cookies_expired", "The Instagram account's login expired. Log in again, then retry."}
+	}
+	return failure
+}
+
 // fetchLinkMetadata asks yt-dlp for a post's info without downloading it. On
-// failure it returns yt-dlp's stderr for classification.
-func fetchLinkMetadata(link, source, proxy string) (*linkMetadata, string, error) {
-	cmd := exec.Command("yt-dlp", withLinkProxy(proxy, source, "--dump-json", "--skip-download", "--no-playlist", link)...)
+// failure it returns yt-dlp's stderr for classification. cookiesUsed tells
+// whether the call carried cookies.
+func (h *Handler) fetchLinkMetadata(link, source string) (*linkMetadata, string, bool, error) {
+	argv, cookiesUsed, cleanup := h.linkYtDlpArgs(source, "--dump-json", "--skip-download", "--no-playlist", link)
+	defer cleanup()
+	cmd := exec.Command("yt-dlp", argv...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, stderr.String(), err
+		return nil, stderr.String(), cookiesUsed, err
 	}
 	var raw struct {
 		ID          *string  `json:"id"`
@@ -111,7 +174,7 @@ func fetchLinkMetadata(link, source, proxy string) (*linkMetadata, string, error
 		Thumbnail   *string  `json:"thumbnail"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
-		return nil, stderr.String(), fmt.Errorf("unreadable yt-dlp metadata: %w", err)
+		return nil, stderr.String(), cookiesUsed, fmt.Errorf("unreadable yt-dlp metadata: %w", err)
 	}
 	present := func(value *string) string {
 		if value == nil {
@@ -153,7 +216,7 @@ func fetchLinkMetadata(link, source, proxy string) (*linkMetadata, string, error
 	default:
 		metadata.Channel = optional(raw.Channel)
 	}
-	return metadata, stderr.String(), nil
+	return metadata, stderr.String(), cookiesUsed, nil
 }
 
 // authorHandle returns the first non-empty candidate as an @handle.
@@ -280,13 +343,13 @@ func (h *Handler) importLink(ctx context.Context, request linkImportRequest) (*m
 
 	title := sourceDisplayName(request.Source) + " Audio"
 	var metadata *linkMetadata
-	fetched, metadataStderr, metadataErr := fetchLinkMetadata(request.URL, request.Source, h.config.LinkImportProxy)
+	fetched, metadataStderr, metadataCookies, metadataErr := h.fetchLinkMetadata(request.URL, request.Source)
 	if metadataErr != nil {
 		logger.Warn("Failed to get link metadata", "url", request.URL, "error", metadataErr.Error(), "stderr", metadataStderr)
 		if request.Source == sourceInstagram && isNoVideoFormats(metadataStderr) {
 			return h.importInstagramPost(ctx, request, jobID)
 		}
-		failure := classifyLinkFailure(request.Source, metadataStderr)
+		failure := withCookiesExpired(classifyLinkFailure(request.Source, metadataStderr), metadataCookies)
 		if failure.code != "download_failed" {
 			return nil, &failure
 		}
@@ -317,7 +380,7 @@ func (h *Handler) importLink(ctx context.Context, request linkImportRequest) (*m
 
 	logger.Info("Starting link download", "source", request.Source, "url", request.URL, "job_id", jobID)
 	downloadStart := time.Now()
-	ytDlpCmd := exec.Command("yt-dlp", withLinkProxy(h.config.LinkImportProxy, request.Source,
+	downloadArgs, downloadCookies, cleanupCookies := h.linkYtDlpArgs(request.Source,
 		"-f", linkVideoFormat,
 		"-k", // keep the video beside the extracted audio
 		"--extract-audio",
@@ -327,12 +390,15 @@ func (h *Handler) importLink(ctx context.Context, request linkImportRequest) (*m
 		"--output", filePath,
 		"--no-playlist",
 		request.URL,
-	)...)
+	)
+	ytDlpCmd := exec.Command("yt-dlp", downloadArgs...)
 	var stderr bytes.Buffer
 	ytDlpCmd.Stderr = &stderr
 
 	noAudio := false
-	if err := ytDlpCmd.Run(); err != nil {
+	runErr := ytDlpCmd.Run()
+	cleanupCookies()
+	if err := runErr; err != nil {
 		stderrOutput := stderr.String()
 		logger.Error("Link download failed",
 			"url", request.URL,
@@ -344,7 +410,7 @@ func (h *Handler) importLink(ctx context.Context, request linkImportRequest) (*m
 		noAudio = strings.Contains(strings.ToLower(stderrOutput), noAudioStderrMarker)
 		if !noAudio {
 			removePartials()
-			failure := classifyLinkFailure(request.Source, stderrOutput)
+			failure := withCookiesExpired(classifyLinkFailure(request.Source, stderrOutput), downloadCookies)
 			return nil, &failure
 		}
 	}
@@ -525,7 +591,7 @@ func (h *Handler) PreviewYouTube(c *gin.Context) {
 		return
 	}
 
-	metadata, stderr, err := fetchLinkMetadata(link, source, h.config.LinkImportProxy)
+	metadata, stderr, cookiesUsed, err := h.fetchLinkMetadata(link, source)
 	if err != nil {
 		logger.Warn("Link preview failed", "url", link, "error", err.Error(), "stderr", stderr)
 		if source == sourceInstagram && isNoVideoFormats(stderr) {
@@ -537,7 +603,7 @@ func (h *Handler) PreviewYouTube(c *gin.Context) {
 			c.JSON(http.StatusOK, preview)
 			return
 		}
-		failure := classifyLinkFailure(source, stderr)
+		failure := withCookiesExpired(classifyLinkFailure(source, stderr), cookiesUsed)
 		failure.respond(c)
 		return
 	}

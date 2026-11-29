@@ -140,16 +140,18 @@ func (h *Handler) rebuildVisuals(ctx context.Context, job *models.TranscriptionJ
 
 	uploadDir := h.config.UploadDir
 	template := filepath.Join(uploadDir, job.ID+".video.%(ext)s")
-	command := exec.CommandContext(ctx, "yt-dlp", withLinkProxy(h.config.LinkImportProxy, source,
+	downloadArgs, cookiesUsed, cleanupCookies := h.linkYtDlpArgs(source,
 		"-f", linkVideoFormat,
 		"--merge-output-format", "mp4",
 		"--no-playlist",
 		"-o", template,
 		*job.SourceURL,
-	)...)
+	)
+	command := exec.CommandContext(ctx, "yt-dlp", downloadArgs...)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	runErr := command.Run()
+	cleanupCookies()
 
 	var video string
 	leftovers, _ := filepath.Glob(filepath.Join(uploadDir, job.ID+".video.*"))
@@ -174,7 +176,7 @@ func (h *Handler) rebuildVisuals(ctx context.Context, job *models.TranscriptionJ
 
 	if runErr != nil || video == "" {
 		logger.Warn("Video download for visuals failed", "job_id", job.ID, "stderr", stderr.String())
-		failure := classifyLinkFailure(source, stderr.String())
+		failure := withCookiesExpired(classifyLinkFailure(source, stderr.String()), cookiesUsed)
 		reason := "The video download failed. " + failure.message
 		fresh, err := h.jobRepo.FindByID(ctx, job.ID)
 		if err != nil {

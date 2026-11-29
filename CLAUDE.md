@@ -188,13 +188,22 @@ Metadata comes from one `yt-dlp --dump-json --skip-download` call (null or
 call (metadata, preview, download) for an Instagram or TikTok link gets
 `--proxy <url>`. YouTube links and everything else (thumbnails included) stay
 direct, because the egress proxy forwards only Instagram and TikTok hosts. The
-URL is never logged because it may carry credentials. Instagram and TikTok are fetched anonymously;
-no cookies are configured. For those two, `source_channel` is the author's
+URL is never logged because it may carry credentials. When
+`<LINK_COOKIES_DIR>/link-cookies-instagram` exists (`LINK_COOKIES_DIR` defaults
+to `/run/secrets`; mount the directory read-only rather than the file, so a
+refresh written by rename reaches the container), every Instagram
+yt-dlp call (metadata, download, visuals re-download, post page fetch) gets
+`--cookies` with a per-call temp copy, because yt-dlp rewrites its cookie jar;
+the copy is removed after the call and the mounted file is never handed to
+yt-dlp. A missing or unreadable file means anonymous. The post image client
+never sends cookies, and TikTok and YouTube are anonymous. A login wall despite
+cookies is 502 `instagram_cookies_expired`; without cookies it stays
+`instagram_login_required`. For Instagram and TikTok, `source_channel` is the author's
 `@handle` (Instagram's `channel`, TikTok's `uploader`), the caption is stored
 as `source_description`, and an Instagram job is titled with the caption's
 first line (Instagram's own title is "Video by <handle>"). Failures are
-classified per source: Instagram adds `instagram_login_required` (502), and
-both add `rate_limited` (502, Instagram answers 429 after a few quick
+classified per source: Instagram adds `instagram_login_required` and `instagram_cookies_expired`
+(both 502), and both add `rate_limited` (502, Instagram answers 429 after a few quick
 anonymous requests). A post whose download has no audio track is still
 stored, as a failed job with its caption and the reason, and is not queued.
 Thumbnails are fetched only for YouTube.
@@ -306,8 +315,8 @@ with `--write-pages --skip-download` in a temp folder
 every `application/json` script blob in the page dumps is walked for the object
 whose `code` is the post's shortcode and that has `image_versions2` or
 `carousel_media`. No such object is Instagram's login wall: 502
-`instagram_login_required`; a rate-limit or login refusal in yt-dlp's stderr
-keeps its own code. The items are the carousel entries, or the post itself; a
+`instagram_login_required` (`instagram_cookies_expired` when the fetch carried
+cookies); a rate-limit or login refusal in yt-dlp's stderr keeps its own code. The items are the carousel entries, or the post itself; a
 video item contributes its cover image, labelled "n/total video" and is not
 transcribed. Only https URLs on `cdninstagram.com`, `fbcdn.net` or their
 subdomains are fetched (redirects included), each checked before the first
