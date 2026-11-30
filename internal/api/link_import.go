@@ -688,6 +688,7 @@ type linkImportResponse struct {
 	ProfileName   *string `json:"profile_name"`
 	RecordingPath string  `json:"recording_path"`
 	Error         *string `json:"error"`
+	Preview       bool    `json:"preview"`
 	VisualsStatus string  `json:"visuals_status"`
 	VisualsURL    string  `json:"visuals_url"`
 }
@@ -706,6 +707,8 @@ func newLinkImportResponse(job *models.TranscriptionJob) linkImportResponse {
 	if job.LinkKind != nil && *job.LinkKind == linkKindPost {
 		body.Kind = linkKindPost
 		body.ImageCount = len(job.Frames)
+		body.Preview = job.Source == "x" && job.SourceDescription != nil &&
+			strings.Contains(*job.SourceDescription, xArticleNote)
 	}
 	if job.VisualsStatus != "" {
 		body.VisualsStatus = job.VisualsStatus

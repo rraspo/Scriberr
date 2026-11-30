@@ -264,6 +264,33 @@ func TestAnXArticleKeepsWhatIsPublic(t *testing.T) {
 	require.Contains(t, strings.ToLower(caption), "x login")
 	require.Equal(t, "1/1", job.Frames[0].Label)
 	require.Contains(t, network.urls(), "https://pbs.twimg.com/media/cover.jpg")
+
+	// Callers that build a notice from the links body alone are told the job
+	// holds only the public preview.
+	require.NotNil(t, created.Preview)
+	require.True(t, *created.Preview)
+	status := decodePostImport(t, performLinkStatus(handler, created.JobID))
+	require.NotNil(t, status.Preview)
+	require.True(t, *status.Preview)
+}
+
+// Every other post and video is whole, so preview is false.
+func TestOnlyAnXArticleIsAPreview(t *testing.T) {
+	handler, db, _ := newYouTubeTestHandler(t)
+	createHouseProfiles(t, db)
+	installXPost(t, handler, xPostJSON(t, map[string]any{
+		"text":         "Charts",
+		"mediaDetails": []map[string]any{xPhoto("https://pbs.twimg.com/media/first.jpg")},
+	}))
+
+	created := decodePostImport(t, performLinkImport(t, handler, map[string]any{"url": xPostLink}))
+	require.NotNil(t, created.Preview, "preview is always present")
+	require.False(t, *created.Preview)
+
+	installFakeSocialYtDlp(t, "ig")
+	reel := decodePostImport(t, performLinkImport(t, handler, map[string]any{"url": "https://www.instagram.com/reel/ABC123xyz/"}))
+	require.NotNil(t, reel.Preview)
+	require.False(t, *reel.Preview)
 }
 
 // A video post goes through the same path as other video links: yt-dlp,

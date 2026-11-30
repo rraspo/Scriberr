@@ -184,12 +184,16 @@ func (post *xEmbedPost) caption() string {
 		return text
 	}
 	article := strings.TrimSpace(post.Article.Title) + "\n\n" + strings.TrimSpace(post.Article.PreviewText) +
-		"\n\nFull article (needs an X login): https://x.com/i/article/" + post.Article.RestID
+		"\n\n" + xArticleNote + post.Article.RestID
 	if text == "" {
 		return article
 	}
 	return text + "\n\n" + article
 }
+
+// xArticleNote precedes the link to an X Article's full text in a stored caption;
+// its presence marks a job that holds only the public preview.
+const xArticleNote = "Full article (needs an X login): https://x.com/i/article/"
 
 // importXPost stores an X post without video as a completed job.
 func (h *Handler) importXPost(ctx context.Context, request linkImportRequest, jobID string, embed *xEmbedPost) (*models.TranscriptionJob, *linkFailure) {

@@ -192,6 +192,7 @@ type postImportBody struct {
 	Error         *string `json:"error"`
 	VisualsStatus string  `json:"visuals_status"`
 	VisualsURL    string  `json:"visuals_url"`
+	Preview       *bool   `json:"preview"`
 }
 
 func decodePostImport(t *testing.T, recorder *httptest.ResponseRecorder) postImportBody {

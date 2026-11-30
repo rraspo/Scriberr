@@ -215,7 +215,7 @@ Thumbnails are fetched only for YouTube.
 from the post's language, else English, else Spanish (500 `no_profile`, after
 the metadata call only). A repeated `external_id` returns the existing job
 with 200 and runs nothing; a new job answers 201. Both return
-`{job_id, status, title, source, kind, image_count, profile_name, recording_path, error}`, with
+`{job_id, status, title, source, kind, image_count, profile_name, recording_path, error, preview}`, with
 `error` always present (null when none); unsupported links are 400
 `unsupported_url`, a body without `url` 400 `invalid_request`.
 `GET /api/v1/transcription/links/:id` returns the same body (404
@@ -365,7 +365,8 @@ with no images is still stored, with no frames and no visuals status. An X
 Article shows a logged-out visitor only its title, opening and cover, so the
 caption is the post text (when more than the Article's own link), the title,
 the opening and "Full article (needs an X login)" with its link, and the cover
-is its image. The title is the request's, else the caption's first line, else
+is its image; the links body flags that job `preview` true (every other job
+false, derived from the stored caption). The title is the request's, else the caption's first line, else
 "X post". Only https URLs on `pbs.twimg.com` are fetched (redirects included),
 each checked before the first fetch, directly; anything else is 502
 `download_failed` with nothing left behind. The dialog preview of a post
