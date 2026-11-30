@@ -354,14 +354,14 @@ request, the logged-in API request and the images.
 When `<LINK_COOKIES_DIR>/link-cookies-x` exists and holds `auth_token` and `ct0`
 for x.com or twitter.com, X yt-dlp calls get the per-call cookie copy like
 Instagram, and an Article is read in full (`internal/api/x_article.go`)
-through X's logged-in GraphQL `TweetResultByRestId` (query id and features from
-yt-dlp's Twitter extractor; bump them with `YT_DLP_VERSION`): the caption is the
+through X's logged-in GraphQL `articleReaderModeByTweetIdQuery` on `api.x.com`
+(persisted query id and variables from X's web client): the caption is the
 title and the whole body, the images are the cover then the Article's own
 images, and the job is not flagged `preview`. A refused session (401, 403 or an
 error saying it could not authenticate, is not authorized or needs a csrf
 token) is 502 `x_cookies_expired` with no job; any other API trouble (retired
-query, unreadable answer, no article text) falls back to the public preview
-with `preview` true. The dialog preview reads the full Article too. Cookie
+query id, unreadable answer, no article text) falls back to the public preview
+with `preview` true and logs the answer's key paths, keys only. The dialog preview reads the full Article too. Cookie
 values, the csrf token and the Cookie header are never logged.
 
 A post whose `mediaDetails` holds a `video` or `animated_gif` takes the normal

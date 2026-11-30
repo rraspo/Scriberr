@@ -61,7 +61,7 @@ func articleGraphQL(t *testing.T, article map[string]any, wrapped bool) string {
 	if wrapped {
 		result = map[string]any{"__typename": "TweetWithVisibilityResults", "tweet": tweet}
 	}
-	encoded, err := json.Marshal(map[string]any{"data": map[string]any{"tweetResult": map[string]any{"result": result}}})
+	encoded, err := json.Marshal(map[string]any{"data": map[string]any{"tweet_result_by_rest_id": map[string]any{"result": result}}})
 	require.NoError(t, err)
 	return string(encoded)
 }
@@ -113,8 +113,11 @@ func TestAnXArticleImportsInFullWithCookies(t *testing.T) {
 	require.Len(t, network.graphqlRequests, 1)
 	request := network.graphqlRequests[0]
 	require.Equal(t, "https", request.URL.Scheme)
-	require.True(t, strings.HasSuffix(request.URL.Path, "/TweetResultByRestId"), request.URL.Path)
+	require.Equal(t, "api.x.com", request.URL.Host)
+	require.True(t, strings.HasSuffix(request.URL.Path, "/articleReaderModeByTweetIdQuery"), request.URL.Path)
+	require.Equal(t, http.MethodGet, request.Method)
 	require.True(t, strings.HasPrefix(request.Header.Get("Authorization"), "Bearer "))
+	require.Equal(t, "OAuth2Session", request.Header.Get("x-twitter-auth-type"))
 	require.Equal(t, "synthetic-ct0", request.Header.Get("x-csrf-token"))
 	cookieHeader := request.Header.Get("Cookie")
 	require.Contains(t, cookieHeader, "auth_token=synthetic-auth")
@@ -122,10 +125,9 @@ func TestAnXArticleImportsInFullWithCookies(t *testing.T) {
 	require.NotContains(t, cookieHeader, "not-for-x", "only X's own cookies are sent")
 	var variables map[string]any
 	require.NoError(t, json.Unmarshal([]byte(request.URL.Query().Get("variables")), &variables))
-	require.Equal(t, xPostID, variables["tweetId"])
-	var toggles map[string]any
-	require.NoError(t, json.Unmarshal([]byte(request.URL.Query().Get("fieldToggles")), &toggles))
-	require.Equal(t, true, toggles["withArticlePlainText"])
+	require.Equal(t, xPostID, variables["restId"])
+	require.Equal(t, true, variables["__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider"])
+	require.Contains(t, variables, "__relay_internal__pv__replydownvoteenabledrelayprovider")
 
 	secret, err := os.ReadFile(cookiePath)
 	require.NoError(t, err)
@@ -192,9 +194,10 @@ func TestAnXArticleFallsBackToThePreviewWhenTheAPIDrifts(t *testing.T) {
 		body   string
 	}{
 		"query retired": {http.StatusNotFound, `{"errors":[{"message":"Query not found"}]}`},
-		"no article":    {http.StatusOK, `{"data":{"tweetResult":{"result":{"__typename":"Tweet","rest_id":"` + xPostID + `"}}}}`},
+		"no article":    {http.StatusOK, `{"data":{"tweet_result_by_rest_id":{"result":{"__typename":"Tweet","rest_id":"` + xPostID + `"}}}}`},
+		"summary only":  {http.StatusOK, `{"data":{"tweet_result_by_rest_id":{"result":{"__typename":"Tweet","article":{"article":{"title":"T","preview_text":"P"}}}}}}`},
 		"unreadable":    {http.StatusOK, `not json`},
-		"empty article": {http.StatusOK, `{"data":{"tweetResult":{"result":{"__typename":"Tweet","article":{"article_results":{"result":{"title":"T"}}}}}}}`},
+		"empty article": {http.StatusOK, `{"data":{"tweet_result_by_rest_id":{"result":{"__typename":"Tweet","article":{"article_results":{"result":{"title":"T"}}}}}}}`},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -298,7 +301,7 @@ func TestXRequestsGoThroughTheProxy(t *testing.T) {
 	require.True(t, ok)
 	for _, target := range []string{
 		"https://cdn.syndication.twimg.com/tweet-result?id=1",
-		"https://x.com/i/api/graphql/query/TweetResultByRestId",
+		"https://api.x.com/graphql/query/articleReaderModeByTweetIdQuery",
 		"https://pbs.twimg.com/media/first.jpg",
 	} {
 		request, err := http.NewRequest(http.MethodGet, target, nil)

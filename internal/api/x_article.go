@@ -17,17 +17,15 @@ import (
 )
 
 const (
-	// xGraphQLEndpoint is X's logged-in TweetResultByRestId query. The query id
-	// and the feature flags below come from yt-dlp 2026.11.23's Twitter
-	// extractor; bump them with YT_DLP_VERSION. A retired query id answers an
-	// error status, which falls back to the public preview.
-	xGraphQLEndpoint = "https://x.com/i/api/graphql/2ICDjqPd81tulZcYrtpTuQ/TweetResultByRestId"
-	// xWebBearer is the public bearer token of X's web client, as yt-dlp uses.
+	// xGraphQLEndpoint is X's logged-in articleReaderModeByTweetIdQuery. The
+	// persisted query id and the variables come from X's web client bundle (the
+	// query TweetResultByRestId answers only an Article summary). When X retires
+	// the id, the import falls back to the public preview and logs the answer's
+	// key paths.
+	xGraphQLEndpoint = "https://api.x.com/graphql/pw4dh6z41OoeGo9RF_AtlA/articleReaderModeByTweetIdQuery"
+	// xWebBearer is the public bearer token of X's web client.
 	xWebBearer = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 	xBrowserUA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-
-	xGraphQLFeatures = `{"creator_subscriptions_tweet_preview_api_enabled":true,"tweetypie_unmention_optimization_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":true,"tweet_awards_web_tipping_enabled":false,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":true,"responsive_web_graphql_exclude_directive_enabled":true,"verified_phone_label_enabled":false,"responsive_web_media_download_video_enabled":false,"responsive_web_graphql_skip_user_profile_image_extensions_enabled":false,"responsive_web_graphql_timeline_navigation_enabled":true,"responsive_web_enhance_cards_enabled":false}`
-	xFieldToggles    = `{"withArticleRichContentState":true,"withArticlePlainText":true}`
 
 	maxXGraphQLBytes = 10 << 20
 )
@@ -43,7 +41,7 @@ type xArticleResult struct {
 				} `json:"tweet"`
 				Article xArticleHolder `json:"article"`
 			} `json:"result"`
-		} `json:"tweetResult"`
+		} `json:"tweet_result_by_rest_id"`
 	} `json:"data"`
 	Errors []struct {
 		Message string `json:"message"`
@@ -164,8 +162,12 @@ func isXCookieDomain(domain string) bool {
 // session is a failure; any other trouble returns nil so the public preview is
 // used. Cookie values and the URL are never logged.
 func (h *Handler) fetchXArticle(ctx context.Context, tweetID string, cookies *xCookies) (*xFullArticle, *linkFailure) {
-	variables, _ := json.Marshal(map[string]any{"tweetId": tweetID, "withCommunity": false, "includePromotedContent": false, "withVoice": false})
-	query := url.Values{"variables": {string(variables)}, "features": {xGraphQLFeatures}, "fieldToggles": {xFieldToggles}}
+	variables, _ := json.Marshal(map[string]any{
+		"restId": tweetID,
+		"__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider": true,
+		"__relay_internal__pv__replydownvoteenabledrelayprovider":                false,
+	})
+	query := url.Values{"variables": {string(variables)}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, xGraphQLEndpoint+"?"+query.Encode(), nil)
 	if err != nil {
 		logger.Warn("X article request not built; using the public preview")
@@ -178,6 +180,7 @@ func (h *Handler) fetchXArticle(ctx context.Context, tweetID string, cookies *xC
 	request.Header.Set("x-twitter-active-user", "yes")
 	request.Header.Set("x-twitter-client-language", "en")
 	request.Header.Set("User-Agent", xBrowserUA)
+	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 
 	response, err := h.xHTTPClient().Do(request)

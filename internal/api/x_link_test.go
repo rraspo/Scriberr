@@ -28,7 +28,7 @@ type fakeXNetwork struct {
 	posts     map[string]string
 	jpegBytes []byte
 	// graphqlStatus and graphqlBody answer X's logged-in GraphQL API
-	// (x.com/i/api/graphql/...); graphqlRequests records each request.
+	// (api.x.com/graphql/...); graphqlRequests records each request.
 	graphqlStatus   int
 	graphqlBody     string
 	graphqlRequests []*http.Request
@@ -58,8 +58,8 @@ func (network *fakeXNetwork) RoundTrip(request *http.Request) (*http.Response, e
 		return respond(http.StatusOK, "application/json", []byte(post))
 	case "pbs.twimg.com":
 		return respond(http.StatusOK, "image/jpeg", network.jpegBytes)
-	case "x.com":
-		if strings.HasPrefix(request.URL.Path, "/i/api/graphql/") {
+	case "api.x.com":
+		if strings.HasPrefix(request.URL.Path, "/graphql/") {
 			network.mutex.Lock()
 			network.graphqlRequests = append(network.graphqlRequests, request)
 			network.mutex.Unlock()
