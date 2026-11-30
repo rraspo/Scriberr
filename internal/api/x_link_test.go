@@ -27,6 +27,11 @@ type fakeXNetwork struct {
 	requested []string
 	posts     map[string]string
 	jpegBytes []byte
+	// graphqlStatus and graphqlBody answer X's logged-in GraphQL API
+	// (x.com/i/api/graphql/...); graphqlRequests records each request.
+	graphqlStatus   int
+	graphqlBody     string
+	graphqlRequests []*http.Request
 }
 
 func (network *fakeXNetwork) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -53,6 +58,17 @@ func (network *fakeXNetwork) RoundTrip(request *http.Request) (*http.Response, e
 		return respond(http.StatusOK, "application/json", []byte(post))
 	case "pbs.twimg.com":
 		return respond(http.StatusOK, "image/jpeg", network.jpegBytes)
+	case "x.com":
+		if strings.HasPrefix(request.URL.Path, "/i/api/graphql/") {
+			network.mutex.Lock()
+			network.graphqlRequests = append(network.graphqlRequests, request)
+			network.mutex.Unlock()
+			status := network.graphqlStatus
+			if status == 0 {
+				status = http.StatusOK
+			}
+			return respond(status, "application/json", []byte(network.graphqlBody))
+		}
 	}
 	return respond(http.StatusBadGateway, "text/plain", nil)
 }
@@ -293,9 +309,9 @@ func TestOnlyAnXArticleIsAPreview(t *testing.T) {
 	require.False(t, *reel.Preview)
 }
 
-// A video post goes through the same path as other video links: yt-dlp,
-// direct (the egress proxy forwards only Instagram and TikTok) and without
-// cookies, titled with the post's text.
+// A video post goes through the same path as other video links: yt-dlp
+// through the egress proxy, without Instagram's cookies, titled with the
+// post's text.
 func TestAnXVideoPostIsDownloadedLikeOtherVideos(t *testing.T) {
 	handler, db, _ := newYouTubeTestHandler(t)
 	createHouseProfiles(t, db)
@@ -319,7 +335,7 @@ func TestAnXVideoPostIsDownloadedLikeOtherVideos(t *testing.T) {
 	calls, err := os.ReadFile(ytDlpLog)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), "--dump-json")
-	require.NotContains(t, string(calls), "--proxy")
+	require.Contains(t, string(calls), "--proxy http://egress.example:8888")
 	require.NotContains(t, string(calls), "--cookies")
 
 	job := storedXJob(t, handler, created.JobID)

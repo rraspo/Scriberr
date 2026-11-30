@@ -31,6 +31,7 @@ var (
 // xEmbedPost is the part of X's anonymous embed answer the import uses.
 type xEmbedPost struct {
 	Typename string `json:"__typename"`
+	id       string
 	Text     string `json:"text"`
 	User     struct {
 		ScreenName string `json:"screen_name"`
@@ -108,11 +109,7 @@ func (h *Handler) fetchXEmbed(ctx context.Context, link string) (*xEmbedPost, *l
 	if err != nil {
 		return nil, &linkFailure{http.StatusBadGateway, "download_failed", "The X post could not be fetched. Try again later."}
 	}
-	transport := h.postImageTransport
-	if transport == nil {
-		transport = &http.Transport{}
-	}
-	response, err := (&http.Client{Transport: transport, Timeout: postImageTimeout}).Do(request)
+	response, err := h.xHTTPClient().Do(request)
 	if err != nil {
 		logger.Warn("X embed request failed", "error", "network error")
 		return nil, &linkFailure{http.StatusBadGateway, "download_failed", "The X post could not be fetched. Try again later."}
@@ -129,7 +126,25 @@ func (h *Handler) fetchXEmbed(ctx context.Context, link string) (*xEmbedPost, *l
 	if err := json.Unmarshal(body, &post); err != nil || post.Typename != "Tweet" {
 		return nil, unavailable
 	}
+	post.id = match[1]
 	return &post, nil
+}
+
+// xHTTPClient is the client for X's embed endpoint and logged-in API: tests
+// replace the transport, otherwise the egress proxy applies when configured, so
+// the account's session is always used from the same address.
+func (h *Handler) xHTTPClient() *http.Client {
+	transport := h.postImageTransport
+	if transport == nil {
+		realTransport := &http.Transport{}
+		if h.config.LinkImportProxy != "" {
+			if proxyURL, err := url.Parse(h.config.LinkImportProxy); err == nil {
+				realTransport.Proxy = http.ProxyURL(proxyURL)
+			}
+		}
+		transport = realTransport
+	}
+	return &http.Client{Transport: transport, Timeout: postImageTimeout}
 }
 
 // fetchXPost reads an X post as a post without video: its caption, author and
@@ -139,7 +154,7 @@ func (h *Handler) fetchXPost(ctx context.Context, link string) (*instagramPost, 
 	if failure != nil {
 		return nil, failure
 	}
-	return embed.toPost(), nil
+	return h.xPostFromEmbed(ctx, embed)
 }
 
 // toPost turns the embed answer into the shared post shape.
@@ -164,6 +179,21 @@ func (post *xEmbedPost) toPost() *instagramPost {
 // removed. An Article shows only its title, opening and cover to a logged-out
 // visitor, so those become the caption and say where the rest is.
 func (post *xEmbedPost) caption() string {
+	text := post.text()
+	if post.Article == nil {
+		return text
+	}
+	article := strings.TrimSpace(post.Article.Title) + "\n\n" + strings.TrimSpace(post.Article.PreviewText) +
+		"\n\n" + xArticleNote + post.Article.RestID
+	if text == "" {
+		return article
+	}
+	return text + "\n\n" + article
+}
+
+// text is the post's own text with short links expanded, media links removed
+// and, for an Article post, the Article link dropped.
+func (post *xEmbedPost) text() string {
 	text := post.NoteTweet.Results.Result.Text
 	if text == "" {
 		text = post.Text
@@ -178,17 +208,7 @@ func (post *xEmbedPost) caption() string {
 	for _, media := range post.Entities.Media {
 		text = strings.ReplaceAll(text, media.URL, "")
 	}
-	text = strings.TrimSpace(text)
-
-	if post.Article == nil {
-		return text
-	}
-	article := strings.TrimSpace(post.Article.Title) + "\n\n" + strings.TrimSpace(post.Article.PreviewText) +
-		"\n\n" + xArticleNote + post.Article.RestID
-	if text == "" {
-		return article
-	}
-	return text + "\n\n" + article
+	return strings.TrimSpace(text)
 }
 
 // xArticleNote precedes the link to an X Article's full text in a stored caption;
@@ -197,12 +217,20 @@ const xArticleNote = "Full article (needs an X login): https://x.com/i/article/"
 
 // importXPost stores an X post without video as a completed job.
 func (h *Handler) importXPost(ctx context.Context, request linkImportRequest, jobID string, embed *xEmbedPost) (*models.TranscriptionJob, *linkFailure) {
-	return h.storePost(ctx, request, jobID, embed.toPost(), defaultXPostTitle)
+	post, failure := h.xPostFromEmbed(ctx, embed)
+	if failure != nil {
+		return nil, failure
+	}
+	return h.storePost(ctx, request, jobID, post, defaultXPostTitle)
 }
 
 // previewXPost answers the dialog's preview for an X post without video.
-func (h *Handler) previewXPost(embed *xEmbedPost) map[string]any {
-	return postPreview(embed.toPost(), defaultXPostTitle)
+func (h *Handler) previewXPost(ctx context.Context, embed *xEmbedPost) (map[string]any, *linkFailure) {
+	post, failure := h.xPostFromEmbed(ctx, embed)
+	if failure != nil {
+		return nil, failure
+	}
+	return postPreview(post, defaultXPostTitle), nil
 }
 
 // xVideoTitle is a video post's text without its trailing short links.

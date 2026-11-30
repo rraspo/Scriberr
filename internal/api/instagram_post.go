@@ -271,8 +271,7 @@ func (h *Handler) storePostImages(ctx context.Context, jobID, source string, pos
 	}
 	allowedHost, proxy := isInstagramImageHost, h.config.LinkImportProxy
 	if source == sourceX {
-		// The egress proxy forwards only Instagram and TikTok hosts.
-		allowedHost, proxy = isXImageHost, ""
+		allowedHost = isXImageHost
 	}
 	for _, item := range post.images {
 		if !allowedHost(item.url) {

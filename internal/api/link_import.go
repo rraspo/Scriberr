@@ -89,9 +89,9 @@ type linkMetadata struct {
 
 // withLinkProxy prepends yt-dlp's --proxy flag when a link-import proxy is set
 // and the link's source is one the proxy serves. The egress proxy forwards
-// only Instagram and TikTok hosts, so YouTube always goes direct.
+// Instagram, TikTok and X hosts, so YouTube always goes direct.
 func withLinkProxy(proxy, source string, args ...string) []string {
-	if proxy == "" || (source != sourceInstagram && source != sourceTikTok) {
+	if proxy == "" || (source != sourceInstagram && source != sourceTikTok && source != sourceX) {
 		return args
 	}
 	return append([]string{"--proxy", proxy}, args...)
@@ -99,7 +99,7 @@ func withLinkProxy(proxy, source string, args ...string) []string {
 
 // linkCookieSources lists the sources whose yt-dlp calls carry cookies. Adding
 // a source here is all it takes to enable its cookie file.
-var linkCookieSources = map[string]bool{sourceInstagram: true}
+var linkCookieSources = map[string]bool{sourceInstagram: true, sourceX: true}
 
 // linkYtDlpArgs returns the final yt-dlp argv for a link's source: the proxy
 // flag (see withLinkProxy) and, when the source has a readable cookie file,
@@ -628,7 +628,12 @@ func (h *Handler) PreviewYouTube(c *gin.Context) {
 			return
 		}
 		if !embed.hasVideo() {
-			c.JSON(http.StatusOK, h.previewXPost(embed))
+			preview, failure := h.previewXPost(c.Request.Context(), embed)
+			if failure != nil {
+				failure.respond(c)
+				return
+			}
+			c.JSON(http.StatusOK, preview)
 			return
 		}
 		xHandle = embed.handle()

@@ -1,5 +1,7 @@
 # CLAUDE.history.md — Scriberr fork
 
+- 2026-11-29 — The owner set up an X account. X now goes through the egress proxy, uses its cookie file for yt-dlp, and imports Articles in full through X's logged-in API instead of the public preview.
+
 - 2026-11-29 — The owner asked to import an X post and Buzon refused the link. X status links are now imported: videos through yt-dlp, text and image posts and Articles from X's anonymous embed endpoint (Articles keep only their public title, opening and cover); the links body flags an Article's public preview with `preview`.
 
 - 2026-11-29 — Reels kept hitting Instagram's login wall; the owner asked for an account. Scriberr now reads an optional cookie file for Instagram, and a wall despite cookies reports `instagram_cookies_expired`.

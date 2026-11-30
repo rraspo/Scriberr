@@ -187,9 +187,9 @@ paths `/<user>/status/<digits>`, optionally followed by `/photo/<n>` or
 `/video/<n>` (source `x`); anything else on those hosts is unsupported.
 Metadata comes from one `yt-dlp --dump-json --skip-download` call (null or
 `NA` fields count as absent). When `LINK_IMPORT_PROXY` is set, every yt-dlp
-call (metadata, preview, download) for an Instagram or TikTok link gets
-`--proxy <url>`. YouTube links and everything else (thumbnails included) stay
-direct, because the egress proxy forwards only Instagram and TikTok hosts. The
+call (metadata, preview, download) for an Instagram, TikTok or X link gets
+`--proxy <url>`. YouTube links and everything else stay direct, because the
+egress proxy forwards only Instagram, TikTok and X hosts. The
 URL is never logged because it may carry credentials. When
 `<LINK_COOKIES_DIR>/link-cookies-instagram` exists (`LINK_COOKIES_DIR` defaults
 to `/run/secrets`; mount the directory read-only rather than the file, so a
@@ -198,7 +198,8 @@ yt-dlp call (metadata, download, visuals re-download, post page fetch) gets
 `--cookies` with a per-call temp copy, because yt-dlp rewrites its cookie jar;
 the copy is removed after the call and the mounted file is never handed to
 yt-dlp. A missing or unreadable file means anonymous. The post image client
-never sends cookies, and TikTok and YouTube are anonymous. A login wall despite
+never sends cookies; X has its own cookie file (see X posts), and TikTok and
+YouTube are anonymous. A login wall despite
 cookies is 502 `instagram_cookies_expired`; without cookies it stays
 `instagram_login_required`. For Instagram and TikTok, `source_channel` is the author's
 `@handle` (Instagram's `channel`, TikTok's `uploader`), the caption is stored
@@ -346,9 +347,22 @@ X posts (`internal/api/x_post.go`) are decided by X's anonymous embed endpoint,
 token is not validated today, so any value works; the URL is never logged). A
 deleted, protected or withheld post (404, another non-200 answer or a
 `__typename` other than `Tweet`) is 422 `video_unavailable` with no job and no
-yt-dlp call; a network error is 502 `download_failed`. X never uses
-`LINK_IMPORT_PROXY` (the egress proxy forwards only Instagram and TikTok) and
-never gets cookies.
+yt-dlp call; a network error is 502 `download_failed`. X goes through
+`LINK_IMPORT_PROXY` (the egress proxy forwards X hosts): yt-dlp calls, the embed
+request, the logged-in API request and the images.
+
+When `<LINK_COOKIES_DIR>/link-cookies-x` exists and holds `auth_token` and `ct0`
+for x.com or twitter.com, X yt-dlp calls get the per-call cookie copy like
+Instagram, and an Article is read in full (`internal/api/x_article.go`)
+through X's logged-in GraphQL `TweetResultByRestId` (query id and features from
+yt-dlp's Twitter extractor; bump them with `YT_DLP_VERSION`): the caption is the
+title and the whole body, the images are the cover then the Article's own
+images, and the job is not flagged `preview`. A refused session (401, 403 or an
+error saying it could not authenticate, is not authorized or needs a csrf
+token) is 502 `x_cookies_expired` with no job; any other API trouble (retired
+query, unreadable answer, no article text) falls back to the public preview
+with `preview` true. The dialog preview reads the full Article too. Cookie
+values, the csrf token and the Cookie header are never logged.
 
 A post whose `mediaDetails` holds a `video` or `animated_gif` takes the normal
 video path (yt-dlp metadata, download, visuals, profile from the language with
@@ -365,10 +379,10 @@ with no images is still stored, with no frames and no visuals status. An X
 Article shows a logged-out visitor only its title, opening and cover, so the
 caption is the post text (when more than the Article's own link), the title,
 the opening and "Full article (needs an X login)" with its link, and the cover
-is its image; the links body flags that job `preview` true (every other job
+is its image (without cookies, or when the API falls back); the links body flags that job `preview` true (every other job
 false, derived from the stored caption). The title is the request's, else the caption's first line, else
 "X post". Only https URLs on `pbs.twimg.com` are fetched (redirects included),
-each checked before the first fetch, directly; anything else is 502
+each checked before the first fetch, through the proxy; anything else is 502
 `download_failed` with nothing left behind. The dialog preview of a post
 answers 200 with `kind` `post` and `image_count` and downloads no images, and
 `POST .../visuals` refetches the embed answer and the images.

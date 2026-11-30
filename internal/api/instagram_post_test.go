@@ -364,7 +364,7 @@ func TestAPostImageOutsideInstagramsCDNIsRefused(t *testing.T) {
 // Instagram refusing before the page is read keeps its specific codes.
 func TestAPostThatInstagramRefusesKeepsTheSpecificCode(t *testing.T) {
 	cases := map[string]string{
-		"ERROR: [Instagram] DfdtAkRG_g9: Unable to download webpage: HTTP Error 429: Too Many Requests": "rate_limited",
+		"ERROR: [Instagram] DfdtAkRG_g9: Unable to download webpage: HTTP Error 429: Too Many Requests":                           "rate_limited",
 		"ERROR: [Instagram] DfdtAkRG_g9: Requested content is not available, rate-limit reached or login required. Use --cookies": "instagram_login_required",
 	}
 	for stderr, code := range cases {
