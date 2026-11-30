@@ -356,7 +356,8 @@ for x.com or twitter.com, X yt-dlp calls get the per-call cookie copy like
 Instagram, and an Article is read in full (`internal/api/x_article.go`)
 through X's logged-in GraphQL `articleReaderModeByTweetIdQuery` on `api.x.com`
 (persisted query id and variables from X's web client): the caption is the
-title and the whole body, the images are the cover then the Article's own
+title and the whole body, built from the Article's content blocks with its
+tables (markdown entities) in place and falling back to `plain_text`, the images are the cover then the Article's own
 images, and the job is not flagged `preview`. A refused session (401, 403 or an
 error saying it could not authenticate, is not authorized or needs a csrf
 token) is 502 `x_cookies_expired` with no job; any other API trouble (retired

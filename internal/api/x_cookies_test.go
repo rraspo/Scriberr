@@ -312,3 +312,43 @@ func TestXRequestsGoThroughTheProxy(t *testing.T) {
 	}
 	require.NotZero(t, client.Timeout)
 }
+
+// X keeps an Article's tables as markdown entities on atomic blocks, which
+// plain_text leaves out, so the body is built from the content blocks with
+// each table in place; the cover comes from cover_media_results.
+func TestAnXArticleKeepsItsTablesAndCover(t *testing.T) {
+	handler, db, _ := newYouTubeTestHandler(t)
+	createHouseProfiles(t, db)
+	_, network := installXPost(t, handler, kocerArticleEmbed(t))
+	table := "| Night | In | Out |\n| --- | --- | --- |\n| 1 | $80 | $1,234 |"
+	article := map[string]any{
+		"rest_id":    "2117967204431925248",
+		"title":      "5 Nights, $359 In: The Bot Desk I Run From My Phone",
+		"plain_text": "Five nights.\nThe results:\nThat is all.",
+		"cover_media_results": map[string]any{"result": map[string]any{"media_info": map[string]any{
+			"original_img_url": "https://pbs.twimg.com/media/cover-full.jpg",
+		}}},
+		"content_state": map[string]any{
+			"blocks": []map[string]any{
+				{"type": "unstyled", "text": "Five nights.", "entity_ranges": []any{}},
+				{"type": "unstyled", "text": "The results:", "entity_ranges": []any{}},
+				{"type": "atomic", "text": " ", "entity_ranges": []map[string]any{{"key": 0, "offset": 0, "length": 1}}},
+				{"type": "unstyled", "text": "That is all.", "entity_ranges": []any{}},
+			},
+			"entity_map": []map[string]any{
+				{"key": "0", "value": map[string]any{"type": "MARKDOWN", "data": map[string]any{"markdown": table}}},
+			},
+		},
+	}
+	network.graphqlBody = articleGraphQL(t, article, false)
+	installXCookieFile(t, handler)
+
+	response := performLinkImport(t, handler, map[string]any{"url": xPostLink})
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	created := decodePostImport(t, response)
+	require.False(t, *created.Preview)
+	require.Equal(t, 1, created.ImageCount)
+	job := storedXJob(t, handler, created.JobID)
+	require.Equal(t, "5 Nights, $359 In: The Bot Desk I Run From My Phone\n\nFive nights.\n\nThe results:\n\n"+table+"\n\nThat is all.", *job.SourceDescription)
+	require.Contains(t, network.urls(), "https://pbs.twimg.com/media/cover-full.jpg")
+}

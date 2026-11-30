@@ -59,9 +59,24 @@ type xFullArticle struct {
 	PlainText    string `json:"plain_text"`
 	ContentState struct {
 		Blocks []struct {
-			Text string `json:"text"`
+			Type         string `json:"type"`
+			Text         string `json:"text"`
+			EntityRanges []struct {
+				Key json.Number `json:"key"`
+			} `json:"entity_ranges"`
 		} `json:"blocks"`
+		EntityMap []struct {
+			Key   json.Number `json:"key"`
+			Value struct {
+				Data struct {
+					Markdown string `json:"markdown"`
+				} `json:"data"`
+			} `json:"value"`
+		} `json:"entity_map"`
 	} `json:"content_state"`
+	CoverMediaResults struct {
+		Result xArticleMedia `json:"result"`
+	} `json:"cover_media_results"`
 	CoverMedia    xArticleMedia   `json:"cover_media"`
 	MediaEntities []xArticleMedia `json:"media_entities"`
 }
@@ -72,19 +87,35 @@ type xArticleMedia struct {
 	} `json:"media_info"`
 }
 
-// body is the Article's text: the plain text when X sends it, else its content
-// blocks in order.
+// body is the Article's content blocks in order, with each atomic block that
+// points at a markdown entity (a table) replaced by that markdown; plain_text
+// omits those entities. Without usable blocks it is the plain text.
 func (article *xFullArticle) body() string {
-	if text := strings.TrimSpace(article.PlainText); text != "" {
-		return text
+	markdownByKey := map[string]string{}
+	for _, entity := range article.ContentState.EntityMap {
+		if markdown := strings.TrimSpace(entity.Value.Data.Markdown); markdown != "" {
+			markdownByKey[entity.Key.String()] = markdown
+		}
 	}
 	var paragraphs []string
 	for _, block := range article.ContentState.Blocks {
-		if text := strings.TrimSpace(block.Text); text != "" {
+		text := strings.TrimSpace(block.Text)
+		if block.Type == "atomic" {
+			for _, entityRange := range block.EntityRanges {
+				if markdown, ok := markdownByKey[entityRange.Key.String()]; ok {
+					text = markdown
+					break
+				}
+			}
+		}
+		if text != "" {
 			paragraphs = append(paragraphs, text)
 		}
 	}
-	return strings.Join(paragraphs, "\n\n")
+	if len(paragraphs) > 0 {
+		return strings.Join(paragraphs, "\n\n")
+	}
+	return strings.TrimSpace(article.PlainText)
 }
 
 // imageURLs is the cover then the Article's own images, without empties or
@@ -98,6 +129,7 @@ func (article *xFullArticle) imageURLs() []string {
 			urls = append(urls, imageURL)
 		}
 	}
+	add(article.CoverMediaResults.Result.MediaInfo.OriginalImgURL)
 	add(article.CoverMedia.MediaInfo.OriginalImgURL)
 	for _, media := range article.MediaEntities {
 		add(media.MediaInfo.OriginalImgURL)
@@ -228,7 +260,42 @@ func (h *Handler) fetchXArticle(ctx context.Context, tweetID string, cookies *xC
 			"key_paths", strings.Join(jsonKeyPaths(decoded), ","))
 		return nil, nil
 	}
+	if len(article.imageURLs()) == 0 {
+		var decoded any
+		_ = json.Unmarshal(body, &decoded)
+		logger.Warn("X article read in full but no images found; key paths follow",
+			"key_paths", strings.Join(jsonKeyPaths(articleNode(decoded)), ","))
+	}
 	return article, nil
+}
+
+// articleNode returns the article result inside a decoded answer, or the whole
+// answer when the path is not there, so the logged key paths are the Article's.
+func articleNode(answer any) any {
+	node := answer
+	for _, key := range []string{"data", "tweet_result_by_rest_id", "result"} {
+		object, ok := node.(map[string]any)
+		if !ok {
+			return answer
+		}
+		node = object[key]
+	}
+	if object, ok := node.(map[string]any); ok {
+		if tweet, ok := object["tweet"].(map[string]any); ok {
+			node = tweet
+		}
+	}
+	for _, key := range []string{"article", "article_results", "result"} {
+		object, ok := node.(map[string]any)
+		if !ok {
+			return answer
+		}
+		node = object[key]
+	}
+	if node == nil {
+		return answer
+	}
+	return node
 }
 
 // xPostFromEmbed builds the post for an embed answer. An Article with the X
