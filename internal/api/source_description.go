@@ -37,6 +37,8 @@ func describeSource(job models.TranscriptionJob) SourceDescription {
 		return describeSocial("instagram", "Instagram", job)
 	case job.Source == sourceTikTok:
 		return describeSocial("tiktok", "TikTok", job)
+	case job.Source == sourceX:
+		return describeSocial("x", "X", job)
 	case job.Source == "plaud":
 		return SourceDescription{"plaud", "Plaud"}
 	case job.Source == "whatsapp" || strings.HasPrefix(title, "WhatsApp Ptt") || strings.HasPrefix(title, "WhatsApp Audio"):

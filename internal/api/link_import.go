@@ -27,8 +27,9 @@ import (
 const (
 	sourceInstagram = "instagram"
 	sourceTikTok    = "tiktok"
+	sourceX         = "x"
 
-	unsupportedLinkMessage = "That link is not supported. Paste a YouTube, Instagram reel or post, or TikTok video link."
+	unsupportedLinkMessage = "That link is not supported. Paste a YouTube, Instagram reel or post, TikTok video or X post link."
 	noAudioTrackMessage    = "The post has no audio track; its caption was saved."
 	noAudioStderrMarker    = "unable to obtain file audio codec"
 	maxCaptionTitleRunes   = 80
@@ -38,6 +39,7 @@ var (
 	instagramPathPattern      = regexp.MustCompile(`^/(reel|reels|p)/[A-Za-z0-9_-]+/?$`)
 	tiktokVideoPathPattern    = regexp.MustCompile(`^/@[^/]+/video/[0-9]+/?$`)
 	tiktokShortLinkPathRegexp = regexp.MustCompile(`^/[A-Za-z0-9_-]+/?$`)
+	xStatusPathPattern        = regexp.MustCompile(`^/[^/]+/status/[0-9]+(/(photo|video)/[0-9]+)?/?$`)
 )
 
 // linkSource names the source a link belongs to (youtube, instagram or
@@ -56,6 +58,8 @@ func linkSource(rawURL string) (string, bool) {
 		return sourceTikTok, tiktokVideoPathPattern.MatchString(parsed.Path)
 	case "vm.tiktok.com", "vt.tiktok.com":
 		return sourceTikTok, tiktokShortLinkPathRegexp.MatchString(parsed.Path)
+	case "x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com":
+		return sourceX, xStatusPathPattern.MatchString(parsed.Path)
 	}
 	return "", false
 }
@@ -66,6 +70,8 @@ func sourceDisplayName(source string) string {
 		return "Instagram"
 	case sourceTikTok:
 		return "TikTok"
+	case sourceX:
+		return "X"
 	}
 	return "YouTube"
 }
@@ -169,6 +175,7 @@ func (h *Handler) fetchLinkMetadata(link, source string) (*linkMetadata, string,
 		Description *string  `json:"description"`
 		Channel     *string  `json:"channel"`
 		Uploader    *string  `json:"uploader"`
+		UploaderID  *string  `json:"uploader_id"`
 		Duration    *float64 `json:"duration"`
 		Language    *string  `json:"language"`
 		Thumbnail   *string  `json:"thumbnail"`
@@ -213,6 +220,12 @@ func (h *Handler) fetchLinkMetadata(link, source string) (*linkMetadata, string,
 	case sourceTikTok:
 		metadata.Channel = authorHandle(present(raw.Uploader), present(raw.Channel))
 		metadata.Description = present(raw.Description)
+	case sourceX:
+		metadata.Channel = authorHandle(present(raw.UploaderID))
+		metadata.Description = present(raw.Description)
+		if line := xVideoTitle(metadata.Description); line != "" {
+			metadata.Title = line
+		}
 	default:
 		metadata.Channel = optional(raw.Channel)
 	}
@@ -271,7 +284,7 @@ func classifyLinkFailure(source, stderr string) linkFailure {
 		return false
 	}
 	switch source {
-	case sourceInstagram, sourceTikTok:
+	case sourceInstagram, sourceTikTok, sourceX:
 		name := sourceDisplayName(source)
 		if source == sourceInstagram && containsAny("login required", "--cookies") {
 			return linkFailure{http.StatusBadGateway, "instagram_login_required", "Instagram asked for a login before showing this post. Try again later."}
@@ -341,6 +354,19 @@ func (h *Handler) importLink(ctx context.Context, request linkImportRequest) (*m
 		}
 	}
 
+	// X's embed endpoint says whether a post has a video before yt-dlp is asked.
+	xHandle := ""
+	if request.Source == sourceX {
+		embed, failure := h.fetchXEmbed(ctx, request.URL)
+		if failure != nil {
+			return nil, failure
+		}
+		if !embed.hasVideo() {
+			return h.importXPost(ctx, request, jobID, embed)
+		}
+		xHandle = embed.handle()
+	}
+
 	title := sourceDisplayName(request.Source) + " Audio"
 	var metadata *linkMetadata
 	fetched, metadataStderr, metadataCookies, metadataErr := h.fetchLinkMetadata(request.URL, request.Source)
@@ -355,6 +381,9 @@ func (h *Handler) importLink(ctx context.Context, request linkImportRequest) (*m
 		}
 	} else {
 		metadata = fetched
+		if xHandle != "" {
+			metadata.Channel = authorHandle(xHandle)
+		}
 		if metadata.Title != "" {
 			title = metadata.Title
 		}
@@ -591,7 +620,24 @@ func (h *Handler) PreviewYouTube(c *gin.Context) {
 		return
 	}
 
+	xHandle := ""
+	if source == sourceX {
+		embed, failure := h.fetchXEmbed(c.Request.Context(), link)
+		if failure != nil {
+			failure.respond(c)
+			return
+		}
+		if !embed.hasVideo() {
+			c.JSON(http.StatusOK, h.previewXPost(embed))
+			return
+		}
+		xHandle = embed.handle()
+	}
+
 	metadata, stderr, cookiesUsed, err := h.fetchLinkMetadata(link, source)
+	if err == nil && xHandle != "" {
+		metadata.Channel = authorHandle(xHandle)
+	}
 	if err != nil {
 		logger.Warn("Link preview failed", "url", link, "error", err.Error(), "stderr", stderr)
 		if source == sourceInstagram && isNoVideoFormats(stderr) {

@@ -183,7 +183,7 @@ export function Header({ onFileSelect, onMultiTrackClick, onDownloadComplete }: 
 								<div>
 									<div className="font-medium text-sm">Import a link</div>
 									<div className="text-xs text-[var(--text-secondary)]">
-										Download audio from a YouTube, Instagram or TikTok link
+										Download audio from a YouTube, Instagram, TikTok or X link
 									</div>
 								</div>
 							</DropdownMenuItem>

@@ -1,5 +1,7 @@
 # CLAUDE.history.md — Scriberr fork
 
+- 2026-11-29 — The owner asked to import an X post and Buzon refused the link. X status links are now imported: videos through yt-dlp, text and image posts and Articles from X's anonymous embed endpoint (Articles keep only their public title, opening and cover).
+
 - 2026-11-29 — Reels kept hitting Instagram's login wall; the owner asked for an account. Scriberr now reads an optional cookie file for Instagram, and a wall despite cookies reports `instagram_cookies_expired`.
 
 - 2026-11-28 — Instagram image posts failed with `download_failed` because yt-dlp only handles video. They are now stored as completed "post" jobs with their images as frames, read from the post page yt-dlp fetches.

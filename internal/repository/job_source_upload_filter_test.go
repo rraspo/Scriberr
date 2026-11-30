@@ -17,7 +17,7 @@ func TestListWithParamsUploadFilterCoversEverythingWithoutANamedIntake(t *testin
 	db := openJobSourceTestDB(t)
 	repo := NewJobRepository(db)
 	ctx := context.Background()
-	for _, source := range []string{"manual", "video", "zoom", "youtube", "instagram", "tiktok", "whatsapp", "plaud", "omi"} {
+	for _, source := range []string{"manual", "video", "zoom", "youtube", "instagram", "tiktok", "x", "whatsapp", "plaud", "omi"} {
 		require.NoError(t, repo.Create(ctx, &models.TranscriptionJob{ID: source + "-job", AudioPath: source + ".wav", Source: source}))
 	}
 

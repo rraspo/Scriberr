@@ -32,6 +32,7 @@ const SUPPORTED_LINK = [
   /^https?:\/\/(www\.)?instagram\.com\/(reel|reels|p)\/[\w-]+\/?(\?.*)?$/i,
   /^https?:\/\/(www\.|m\.)?tiktok\.com\/@[^/]+\/video\/\d+\/?(\?.*)?$/i,
   /^https?:\/\/(vm|vt)\.tiktok\.com\/[\w-]+\/?(\?.*)?$/i,
+  /^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\/[^/]+\/status\/\d+(\/(photo|video)\/\d+)?\/?(\?.*)?$/i,
 ];
 
 function validateLink(value: string): boolean {
@@ -88,7 +89,7 @@ export function YouTubeDownloadDialog({
     }
 
     if (!validateLink(url)) {
-      setError("Please enter a YouTube, Instagram or TikTok link");
+      setError("Please enter a YouTube, Instagram, TikTok or X link");
       return;
     }
 
@@ -142,7 +143,7 @@ export function YouTubeDownloadDialog({
             Import a link
           </DialogTitle>
           <DialogDescription>
-            Paste a YouTube, Instagram or TikTok link to download its audio for transcription
+            Paste a YouTube, Instagram, TikTok or X link to download its audio for transcription
           </DialogDescription>
         </DialogHeader>
 
@@ -189,7 +190,7 @@ export function YouTubeDownloadDialog({
               <Input
                 id="youtube-url"
                 type="url"
-                placeholder="YouTube, Instagram or TikTok link"
+                placeholder="YouTube, Instagram, TikTok or X link"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 disabled={isDownloading}

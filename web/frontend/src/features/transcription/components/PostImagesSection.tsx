@@ -1,7 +1,7 @@
 import { Images, Loader2 } from "lucide-react";
 import { useJobVisuals } from "@/features/transcription/hooks/useJobVisuals";
 
-// The images of an Instagram post, in order, each opening full size in a new tab.
+// The images of a post, in order, each opening full size in a new tab.
 export function PostImagesSection({ jobId, visualsStatus }: { jobId: string; visualsStatus?: string }) {
     const { data } = useJobVisuals(jobId, visualsStatus);
     const status = data?.status ?? visualsStatus;

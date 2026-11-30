@@ -91,6 +91,7 @@ const SOURCE_OPTIONS = [
 	{ value: "youtube", label: "YouTube" },
 	{ value: "instagram", label: "Instagram" },
 	{ value: "tiktok", label: "TikTok" },
+	{ value: "x", label: "X" },
 	{ value: "whatsapp", label: "WhatsApp" },
 	{ value: "plaud", label: "Plaud" },
 	{ value: "omi", label: "Omi" },

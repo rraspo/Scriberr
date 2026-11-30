@@ -175,14 +175,16 @@ amber "Slow path · CPU" badge so a long run never reads as a hang.
 Starting a job whose previous run is still stopping returns 409; the stopping
 run would otherwise overwrite the restart's status.
 
-## Link import (YouTube, Instagram, TikTok)
+## Link import (YouTube, Instagram, TikTok, X)
 
 `linkSource` (`internal/api/link_import.go`) accepts only http(s) links on
 `youtube.com`, `www.`/`m.`/`music.youtube.com` or `youtu.be` (source
 `youtube`); `instagram.com`/`www.instagram.com` paths `/reel/<id>`,
 `/reels/<id>`, `/p/<id>` (source `instagram`); `tiktok.com`/`www.`/`m.` paths
 `/@<user>/video/<digits>` and `vm.`/`vt.tiktok.com/<code>` (source `tiktok`).
-X/Twitter is not supported: its videos do not download anonymously.
+`x.com`/`www.`/`mobile.x.com` and `twitter.com`/`www.`/`mobile.twitter.com`
+paths `/<user>/status/<digits>`, optionally followed by `/photo/<n>` or
+`/video/<n>` (source `x`); anything else on those hosts is unsupported.
 Metadata comes from one `yt-dlp --dump-json --skip-download` call (null or
 `NA` fields count as absent). When `LINK_IMPORT_PROXY` is set, every yt-dlp
 call (metadata, preview, download) for an Instagram or TikTok link gets
@@ -336,6 +338,40 @@ profile suggestion, and the dialog import stores the post whatever profile it
 names. `POST .../visuals` on a post fetches the page and images again and never
 touches its status.
 
+### X posts
+
+X posts (`internal/api/x_post.go`) are decided by X's anonymous embed endpoint,
+`cdn.syndication.twimg.com/tweet-result?id=<status id>&lang=en&token=a`, which
+`importLink`, the dialog preview and import and `POST /links` call first (its
+token is not validated today, so any value works; the URL is never logged). A
+deleted, protected or withheld post (404, another non-200 answer or a
+`__typename` other than `Tweet`) is 422 `video_unavailable` with no job and no
+yt-dlp call; a network error is 502 `download_failed`. X never uses
+`LINK_IMPORT_PROXY` (the egress proxy forwards only Instagram and TikTok) and
+never gets cookies.
+
+A post whose `mediaDetails` holds a `video` or `animated_gif` takes the normal
+video path (yt-dlp metadata, download, visuals, profile from the language with
+the English then Spanish fallback). Its `source_channel` is `@` plus the
+embed's `screen_name`, `source_description` is the post text as yt-dlp gives
+it, and the title is its first line without trailing `t.co` links.
+
+Any other post is stored as a completed `post` job like an Instagram image
+post: no audio, no profile, never queued, the repeat of an `external_id`
+returns the existing job. The caption is `note_tweet`'s full text when present,
+else `text`, with each short link replaced by its expanded URL and media links
+removed. The `photo` items are the images, in order, labelled `n/N`; a post
+with no images is still stored, with no frames and no visuals status. An X
+Article shows a logged-out visitor only its title, opening and cover, so the
+caption is the post text (when more than the Article's own link), the title,
+the opening and "Full article (needs an X login)" with its link, and the cover
+is its image. The title is the request's, else the caption's first line, else
+"X post". Only https URLs on `pbs.twimg.com` are fetched (redirects included),
+each checked before the first fetch, directly; anything else is 502
+`download_failed` with nothing left behind. The dialog preview of a post
+answers 200 with `kind` `post` and `image_count` and downloads no images, and
+`POST .../visuals` refetches the embed answer and the images.
+
 ## Job source description
 
 The list and single-job APIs (and the YouTube download response) add
@@ -344,10 +380,10 @@ non-persisted `source_kind` and `source_label`. `describeSource`
 already carries: `source`, title patterns (Android call recordings `Call
 <contact>_YYMMDD_HHMMSS`, phone voice-recorder `.m4a` files `<name>
 YYMMDD_HHMMSS`, `WhatsApp Ptt`/`WhatsApp Audio`, `Omi `), the audio extension,
-`source_channel` and `is_multi_track`. Kinds are youtube, instagram, tiktok,
+`source_channel` and `is_multi_track`. Kinds are youtube, instagram, tiktok, x,
 plaud, whatsapp, call, voice_memo, omi, video, multitrack and upload. The list
 has a source filter (`source=<value>`, an exact match, except `upload`, which
-is every source outside youtube, instagram, tiktok, whatsapp, plaud and omi),
+is every source outside youtube, instagram, tiktok, x, whatsapp, plaud and omi),
 and the recording page shows a post's caption under its source header. WhatsApp keeps one plain label:
 a forwarded audio cannot be told apart from a voice note, and the sender is not
 captured because forwards would make it wrong. Video uploads are stored with

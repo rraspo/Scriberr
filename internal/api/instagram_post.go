@@ -82,6 +82,12 @@ func isInstagramImageHost(rawURL string) bool {
 // newPostImageClient builds the client that downloads a post's images; a nil
 // transport means a real one that goes through the link-import proxy.
 func newPostImageClient(proxy string, transport http.RoundTripper) *http.Client {
+	return newImageClient(proxy, transport, isInstagramImageHost)
+}
+
+// newImageClient is the image client for one source: the proxy applies only to
+// a real transport, and every redirect must stay on the source's image hosts.
+func newImageClient(proxy string, transport http.RoundTripper, allowedHost func(string) bool) *http.Client {
 	if transport == nil {
 		realTransport := &http.Transport{}
 		if proxy != "" {
@@ -95,8 +101,8 @@ func newPostImageClient(proxy string, transport http.RoundTripper) *http.Client 
 		Transport: transport,
 		Timeout:   postImageTimeout,
 		CheckRedirect: func(request *http.Request, _ []*http.Request) error {
-			if !isInstagramImageHost(request.URL.String()) {
-				return fmt.Errorf("redirect outside Instagram's image hosts")
+			if !allowedHost(request.URL.String()) {
+				return fmt.Errorf("redirect outside the source's image hosts")
 			}
 			return nil
 		},
@@ -259,10 +265,18 @@ func nestedString(node map[string]any, keys ...string) string {
 // storePostImages downloads a post's images as the job's frames and tiles them
 // into contact sheets. Every URL is checked before the first fetch, and a
 // failure leaves nothing behind.
-func (h *Handler) storePostImages(ctx context.Context, jobID string, post *instagramPost) (frames []models.JobFrame, sheets []models.JobSheet, failure *linkFailure) {
+func (h *Handler) storePostImages(ctx context.Context, jobID, source string, post *instagramPost) (frames []models.JobFrame, sheets []models.JobSheet, failure *linkFailure) {
+	if len(post.images) == 0 {
+		return nil, nil, nil
+	}
+	allowedHost, proxy := isInstagramImageHost, h.config.LinkImportProxy
+	if source == sourceX {
+		// The egress proxy forwards only Instagram and TikTok hosts.
+		allowedHost, proxy = isXImageHost, ""
+	}
 	for _, item := range post.images {
-		if !isInstagramImageHost(item.url) {
-			logger.Warn("Instagram post image outside the image hosts", "job_id", jobID)
+		if !allowedHost(item.url) {
+			logger.Warn("Post image outside the image hosts", "job_id", jobID, "source", source)
 			return nil, nil, &linkFailure{http.StatusBadGateway, "download_failed", postImageDownloadError}
 		}
 	}
@@ -279,10 +293,10 @@ func (h *Handler) storePostImages(ctx context.Context, jobID string, post *insta
 		return nil, nil, &linkFailure{http.StatusInternalServerError, "download_failed", "Could not create the frames folder."}
 	}
 
-	client := newPostImageClient(h.config.LinkImportProxy, h.postImageTransport)
+	client := newImageClient(proxy, h.postImageTransport, allowedHost)
 	for index, item := range post.images {
 		if err := downloadPostImage(ctx, client, item.url, filepath.Join(frameDir, fmt.Sprintf("%d.jpg", index))); err != nil {
-			logger.Warn("Instagram post image download failed", "job_id", jobID, "error", err.Error())
+			logger.Warn("Post image download failed", "job_id", jobID, "error", err.Error())
 			return nil, nil, &linkFailure{http.StatusBadGateway, "download_failed", postImageDownloadError}
 		}
 		frames = append(frames, models.JobFrame{
@@ -365,19 +379,24 @@ func savePostThumbnail(uploadDir, jobID, firstFramePath string) *string {
 	return &thumbnailPath
 }
 
-// importInstagramPost stores an image post as a completed job: no audio, no
-// transcription, its images as the job's frames.
+// importInstagramPost stores an Instagram image post as a completed job.
 func (h *Handler) importInstagramPost(ctx context.Context, request linkImportRequest, jobID string) (*models.TranscriptionJob, *linkFailure) {
 	post, failure := h.fetchInstagramPost(ctx, request.URL, jobID)
 	if failure != nil {
 		return nil, failure
 	}
-	frames, sheets, failure := h.storePostImages(ctx, jobID, post)
+	return h.storePost(ctx, request, jobID, post, defaultPostTitle)
+}
+
+// storePost stores a post as a completed job: no audio, no transcription, its
+// images (if any) as the job's frames.
+func (h *Handler) storePost(ctx context.Context, request linkImportRequest, jobID string, post *instagramPost, fallbackTitle string) (*models.TranscriptionJob, *linkFailure) {
+	frames, sheets, failure := h.storePostImages(ctx, jobID, request.Source, post)
 	if failure != nil {
 		return nil, failure
 	}
 
-	title := defaultPostTitle
+	title := fallbackTitle
 	if line := captionTitle(post.caption); line != "" {
 		title = line
 	}
@@ -389,14 +408,17 @@ func (h *Handler) importInstagramPost(ctx context.Context, request linkImportReq
 	job := models.TranscriptionJob{
 		ID:            jobID,
 		Status:        models.StatusCompleted,
-		Source:        sourceInstagram,
+		Source:        request.Source,
 		SourceURL:     &sourceURL,
 		Title:         &title,
 		SourceChannel: authorHandle(post.username),
 		LinkKind:      &linkKind,
 		Frames:        frames,
 		Sheets:        sheets,
-		VisualsStatus: models.VisualsReady,
+	}
+	if len(frames) > 0 {
+		job.VisualsStatus = models.VisualsReady
+		job.ThumbnailPath = savePostThumbnail(h.config.UploadDir, jobID, filepath.Join(visualsDir(h.config.UploadDir, jobID), "frames", "0.jpg"))
 	}
 	if post.caption != "" {
 		caption := post.caption
@@ -406,7 +428,6 @@ func (h *Handler) importInstagramPost(ctx context.Context, request linkImportReq
 		externalID := request.ExternalID
 		job.ExternalID = &externalID
 	}
-	job.ThumbnailPath = savePostThumbnail(h.config.UploadDir, jobID, filepath.Join(visualsDir(h.config.UploadDir, jobID), "frames", "0.jpg"))
 
 	if err := h.jobRepo.Create(ctx, &job); err != nil {
 		_ = os.RemoveAll(visualsDir(h.config.UploadDir, jobID))
@@ -425,7 +446,12 @@ func (h *Handler) previewInstagramPost(ctx context.Context, link string) (map[st
 	if failure != nil {
 		return nil, failure
 	}
-	title := defaultPostTitle
+	return postPreview(post, defaultPostTitle), nil
+}
+
+// postPreview is the dialog's preview body for a post; it downloads nothing.
+func postPreview(post *instagramPost, fallbackTitle string) map[string]any {
+	title := fallbackTitle
 	if line := captionTitle(post.caption); line != "" {
 		title = line
 	}
@@ -439,17 +465,23 @@ func (h *Handler) previewInstagramPost(ctx context.Context, link string) (map[st
 		"kind":                 linkKindPost,
 		"image_count":          len(post.images),
 		"suggested_profile_id": nil,
-	}, nil
+	}
 }
 
 // rebuildPostVisuals fetches a post's page and images again. The job stays
 // completed; only its visuals change.
 func (h *Handler) rebuildPostVisuals(ctx context.Context, job *models.TranscriptionJob) {
-	post, failure := h.fetchInstagramPost(ctx, *job.SourceURL, job.ID)
+	var post *instagramPost
+	var failure *linkFailure
+	if job.Source == sourceX {
+		post, failure = h.fetchXPost(ctx, *job.SourceURL)
+	} else {
+		post, failure = h.fetchInstagramPost(ctx, *job.SourceURL, job.ID)
+	}
 	var frames []models.JobFrame
 	var sheets []models.JobSheet
 	if failure == nil {
-		frames, sheets, failure = h.storePostImages(ctx, job.ID, post)
+		frames, sheets, failure = h.storePostImages(ctx, job.ID, job.Source, post)
 	}
 
 	fresh, err := h.jobRepo.FindByID(ctx, job.ID)
@@ -466,6 +498,9 @@ func (h *Handler) rebuildPostVisuals(ctx context.Context, job *models.Transcript
 		fresh.Sheets = nil
 	} else {
 		fresh.VisualsStatus = models.VisualsReady
+		if len(frames) == 0 {
+			fresh.VisualsStatus = ""
+		}
 		fresh.VisualsError = nil
 		fresh.Frames = frames
 		fresh.Sheets = sheets

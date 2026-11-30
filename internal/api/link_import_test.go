@@ -187,8 +187,11 @@ func TestLinkImportRefusesLinksItCannotTake(t *testing.T) {
 	createHouseProfiles(t, db)
 
 	for _, rawURL := range []string{
-		"https://x.com/someone/status/1800000000000000000",
-		"https://twitter.com/someone/status/1800000000000000000",
+		"https://x.com/someone",
+		"https://x.com/home",
+		"https://x.com/i/article/2117967204431925248",
+		"https://x.com/someone/status/not-a-number",
+		"https://x.com.example.org/someone/status/1800000000000000000",
 		"https://www.instagram.com/creator.handle/",
 		"https://www.instagram.com/stories/creator.handle/1/",
 		"https://instagram.com.example.org/reel/ABC123xyz/",
@@ -222,6 +225,14 @@ func TestLinkImportAcceptsEverySupportedLinkShape(t *testing.T) {
 		{"https://www.youtube.com/watch?v=abc123def45", "youtube"},
 		{"https://youtu.be/abc123def45", "youtube"},
 		{"https://www.youtube.com/shorts/abc123def45", "youtube"},
+		{"https://x.com/creator/status/2117981517578203539", "x"},
+		{"https://www.x.com/creator/status/2117981517578203539/", "x"},
+		{"https://x.com/creator/status/2117981517578203539?s=20", "x"},
+		{"https://x.com/creator/status/2117981517578203539/photo/1", "x"},
+		{"https://twitter.com/creator/status/2117981517578203539", "x"},
+		{"https://www.twitter.com/creator/status/2117981517578203539", "x"},
+		{"https://mobile.twitter.com/creator/status/2117981517578203539", "x"},
+		{"https://mobile.x.com/creator/status/2117981517578203539", "x"},
 	} {
 		source, ok := linkSource(testCase.url)
 		require.True(t, ok, testCase.url)

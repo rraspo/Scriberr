@@ -22,6 +22,9 @@ func TestDescribeSourceUsesOnlyDataTheJobCarries(t *testing.T) {
 	youtubeWithChannel.SourceChannel = &channel
 	multitrack := describeTestJob("manual", "Band practice", "/data/uploads/c")
 	multitrack.IsMultiTrack = true
+	xHandle := "@creator"
+	xWithHandle := describeTestJob("x", "Two charts", "")
+	xWithHandle.SourceChannel = &xHandle
 
 	cases := []struct {
 		name  string
@@ -31,6 +34,8 @@ func TestDescribeSourceUsesOnlyDataTheJobCarries(t *testing.T) {
 	}{
 		{"youtube with channel", youtubeWithChannel, "youtube", "Example Channel · YouTube"},
 		{"youtube without channel", describeTestJob("youtube", "Some video", "/data/uploads/b.mp3"), "youtube", "YouTube"},
+		{"x with handle", xWithHandle, "x", "@creator · X"},
+		{"x without handle", describeTestJob("x", "A post", ""), "x", "X"},
 		{"plaud stays plaud", describeTestJob("plaud", "2026-01-13 19:48:59 [plaud-000000000001]", "/data/uploads/p.ogg"), "plaud", "Plaud"},
 		// A forwarded audio looks the same as a voice note, so WhatsApp gets
 		// one plain label.

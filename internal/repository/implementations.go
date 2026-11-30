@@ -119,7 +119,7 @@ func (r *jobRepository) ListWithParams(ctx context.Context, offset, limit int, s
 	// Apply source filter
 	// "upload" is everything that did not come from a named intake.
 	if sourceFilter == "upload" {
-		db = db.Where("source NOT IN ?", []string{"youtube", "instagram", "tiktok", "whatsapp", "plaud", "omi"})
+		db = db.Where("source NOT IN ?", []string{"youtube", "instagram", "tiktok", "x", "whatsapp", "plaud", "omi"})
 	} else if sourceFilter != "" {
 		db = db.Where("source = ?", sourceFilter)
 	}
