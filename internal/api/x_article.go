@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"scriberr/pkg/logger"
@@ -218,7 +219,10 @@ func (h *Handler) fetchXArticle(ctx context.Context, tweetID string, cookies *xC
 	}
 	article := holder.ArticleResults.Result
 	if article == nil || article.body() == "" {
-		logger.Warn("X article answer had no article text; using the public preview")
+		var decoded any
+		_ = json.Unmarshal(body, &decoded)
+		logger.Warn("X article answer had no article text; using the public preview",
+			"key_paths", strings.Join(jsonKeyPaths(decoded), ","))
 		return nil, nil
 	}
 	return article, nil
@@ -251,4 +255,47 @@ func (h *Handler) xPostFromEmbed(ctx context.Context, embed *xEmbedPost) (*insta
 		images = append(images, postImage{url: imageURL, label: fmt.Sprintf("%d/%d", position+1, len(imageURLs))})
 	}
 	return &instagramPost{caption: caption, username: embed.handle(), images: images}, nil
+}
+
+// maxLoggedKeyPaths bounds the key paths written to one log line.
+const maxLoggedKeyPaths = 400
+
+// jsonKeyPaths lists every key path of decoded JSON, dot-joined, with arrays
+// as "[]" and the keys of all array items merged. It exists to diagnose X
+// moving the Article body: it returns keys only and never a value, so nothing
+// the account's answer contains can reach a log.
+func jsonKeyPaths(node any) []string {
+	seen := map[string]struct{}{}
+	var walk func(node any, path string)
+	walk = func(node any, path string) {
+		switch typed := node.(type) {
+		case map[string]any:
+			for key, child := range typed {
+				childPath := key
+				if path != "" {
+					childPath = path + "." + key
+				}
+				seen[childPath] = struct{}{}
+				walk(child, childPath)
+			}
+		case []any:
+			itemPath := path + "[]"
+			if path != "" {
+				seen[itemPath] = struct{}{}
+			}
+			for _, child := range typed {
+				walk(child, itemPath)
+			}
+		}
+	}
+	walk(node, "")
+	paths := make([]string, 0, len(seen))
+	for path := range seen {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	if len(paths) > maxLoggedKeyPaths {
+		paths = paths[:maxLoggedKeyPaths]
+	}
+	return paths
 }
