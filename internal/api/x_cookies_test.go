@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -351,4 +352,43 @@ func TestAnXArticleKeepsItsTablesAndCover(t *testing.T) {
 	job := storedXJob(t, handler, created.JobID)
 	require.Equal(t, "5 Nights, $359 In: The Bot Desk I Run From My Phone\n\nFive nights.\n\nThe results:\n\n"+table+"\n\nThat is all.", *job.SourceDescription)
 	require.Contains(t, network.urls(), "https://pbs.twimg.com/media/cover-full.jpg")
+}
+
+// An Article's own title is its title, kept whole: caption titles are cut at
+// maxCaptionTitleRunes, but X Article titles are written as titles.
+func TestAnXArticleKeepsItsWholeTitle(t *testing.T) {
+	longTitle := "5 Nights, $359 In, $20,589 Out: The 4-Bot Grok Desk I Run From My Phone (Full Prompts)"
+	require.Greater(t, len([]rune(longTitle)), maxCaptionTitleRunes)
+	for _, withCookies := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cookies=%v", withCookies), func(t *testing.T) {
+			handler, db, _ := newYouTubeTestHandler(t)
+			createHouseProfiles(t, db)
+			embed := xPostJSON(t, map[string]any{
+				"text": "https://t.co/ga9JkodrJ8",
+				"article": map[string]any{
+					"rest_id":      "2117967204431925248",
+					"title":        longTitle,
+					"preview_text": "Five nights, five fresh starts.",
+				},
+			})
+			_, network := installXPost(t, handler, embed)
+			if withCookies {
+				article := fullArticle()
+				article["title"] = longTitle
+				network.graphqlBody = articleGraphQL(t, article, false)
+				installXCookieFile(t, handler)
+			} else {
+				handler.config.LinkCookiesDir = t.TempDir()
+			}
+
+			response := performLinkImport(t, handler, map[string]any{"url": xPostLink})
+			require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+			require.Equal(t, longTitle, decodePostImport(t, response).Title, "cookies: %v", withCookies)
+
+			preview := performPreviewRequest(t, handler, xPostLink)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(preview.Body.Bytes(), &body))
+			require.Equal(t, longTitle, body["title"])
+		})
+	}
 }

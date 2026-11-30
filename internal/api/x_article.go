@@ -324,7 +324,7 @@ func (h *Handler) xPostFromEmbed(ctx context.Context, embed *xEmbedPost) (*insta
 	for position, imageURL := range imageURLs {
 		images = append(images, postImage{url: imageURL, label: fmt.Sprintf("%d/%d", position+1, len(imageURLs))})
 	}
-	return &instagramPost{caption: caption, username: embed.handle(), images: images}, nil
+	return &instagramPost{title: strings.TrimSpace(article.Title), caption: caption, username: embed.handle(), images: images}, nil
 }
 
 // maxLoggedKeyPaths bounds the key paths written to one log line.

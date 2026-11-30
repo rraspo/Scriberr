@@ -172,7 +172,11 @@ func (post *xEmbedPost) toPost() *instagramPost {
 	for position, imageURL := range imageURLs {
 		images = append(images, postImage{url: imageURL, label: fmt.Sprintf("%d/%d", position+1, len(imageURLs))})
 	}
-	return &instagramPost{caption: post.caption(), username: post.handle(), images: images}
+	title := ""
+	if post.Article != nil {
+		title = strings.TrimSpace(post.Article.Title)
+	}
+	return &instagramPost{title: title, caption: post.caption(), username: post.handle(), images: images}
 }
 
 // caption is the post's full text with short links expanded and media links

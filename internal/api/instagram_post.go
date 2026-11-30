@@ -53,6 +53,8 @@ type postImage struct {
 
 // instagramPost is what the logged-out post page tells about a post.
 type instagramPost struct {
+	// title, when set, is used whole instead of the caption's first line.
+	title    string
 	caption  string
 	username string
 	images   []postImage
@@ -396,7 +398,9 @@ func (h *Handler) storePost(ctx context.Context, request linkImportRequest, jobI
 	}
 
 	title := fallbackTitle
-	if line := captionTitle(post.caption); line != "" {
+	if post.title != "" {
+		title = post.title
+	} else if line := captionTitle(post.caption); line != "" {
 		title = line
 	}
 	if request.Title != nil && *request.Title != "" {
@@ -451,7 +455,9 @@ func (h *Handler) previewInstagramPost(ctx context.Context, link string) (map[st
 // postPreview is the dialog's preview body for a post; it downloads nothing.
 func postPreview(post *instagramPost, fallbackTitle string) map[string]any {
 	title := fallbackTitle
-	if line := captionTitle(post.caption); line != "" {
+	if post.title != "" {
+		title = post.title
+	} else if line := captionTitle(post.caption); line != "" {
 		title = line
 	}
 	return map[string]any{
