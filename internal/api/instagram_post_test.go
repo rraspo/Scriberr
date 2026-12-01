@@ -124,6 +124,86 @@ func postPageHTML(t *testing.T, items []postItem, carousel bool) string {
 	return page.String()
 }
 
+// postMediaInfoJSON builds the answer yt-dlp saves when it fetches a post
+// logged in: with a session cookie it reads Instagram's private
+// api/v1/media/<pk>/info/ endpoint, never the post page, so the dump is bare
+// JSON whose items[0] is the post. Values are synthetic stand-ins.
+func postMediaInfoJSON(t *testing.T, items []postItem, carousel bool) string {
+	t.Helper()
+	itemJSON := func(position int, item postItem) map[string]any {
+		entry := map[string]any{
+			"pk":              fmt.Sprintf("3700000000000000%03d", position),
+			"id":              fmt.Sprintf("3700000000000000%03d_73453916575", position),
+			"media_type":      1,
+			"original_width":  1080,
+			"original_height": 1350,
+			"image_versions2": map[string]any{"candidates": []map[string]any{
+				{"width": 1080, "height": 1350, "url": item.imageURL},
+				{"width": 150, "height": 188, "url": item.imageURL + "&w=150"},
+			}},
+			"carousel_parent_id": "3700000000000000000_73453916575",
+		}
+		if item.video {
+			entry["media_type"] = 2
+			entry["video_versions"] = []map[string]any{{"type": 101, "url": "https://scontent.cdninstagram.com/v/clip.mp4?x=1"}}
+		}
+		return entry
+	}
+	var media map[string]any
+	if carousel {
+		children := make([]map[string]any, 0, len(items))
+		for position, item := range items {
+			children = append(children, itemJSON(position, item))
+		}
+		media = map[string]any{
+			"pk":                                    "3700000000000000000",
+			"id":                                    "3700000000000000000_73453916575",
+			"code":                                  postShortcode,
+			"media_type":                            8,
+			"product_type":                          "carousel_container",
+			"carousel_media_count":                  len(items),
+			"carousel_media":                        children,
+			"carousel_media_ids":                    []string{"1", "2"},
+			"has_liked":                             false,
+			"like_count":                            1234,
+			"comment_count":                         56,
+			"can_viewer_reshare":                    true,
+			"is_paid_partnership":                   false,
+			"original_media_has_visual_reply_media": false,
+		}
+	} else {
+		media = itemJSON(0, items[0])
+		media["code"] = postShortcode
+		delete(media, "carousel_parent_id")
+	}
+	media["taken_at"] = 1794000000
+	media["caption"] = map[string]any{"pk": "1", "text": postCaption, "user_id": "73453916575"}
+	media["user"] = map[string]any{"pk": "73453916575", "username": "simplifyinai", "full_name": "Stand-in", "is_private": false}
+	answer := map[string]any{
+		"items":                  []any{media},
+		"num_results":            1,
+		"more_available":         false,
+		"auto_load_more_enabled": false,
+		"showQRModal":            false,
+		"status":                 "ok",
+	}
+	encoded, err := json.Marshal(answer)
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+// installLoggedInInstagramPost is installInstagramPost for a fetch that
+// carries cookies: the saved page is the media info answer, not HTML.
+func installLoggedInInstagramPost(t *testing.T, handler *Handler, items []postItem, carousel bool) (string, *fakeInstagramCDN) {
+	t.Helper()
+	logPath, cdn := installInstagramPost(t, handler, items, carousel)
+	answerPath := filepath.Join(t.TempDir(), "media-info.json")
+	require.NoError(t, os.WriteFile(answerPath, []byte(postMediaInfoJSON(t, items, carousel)), 0o644))
+	t.Setenv("FAKE_POST_PAGE", answerPath)
+	installCookieFile(t, handler)
+	return logPath, cdn
+}
+
 // fakeInstagramCDN serves a real JPEG for every request and records the URLs
 // asked for, in order.
 type fakeInstagramCDN struct {
@@ -338,6 +418,82 @@ func TestAPostPageWithoutMediaAsksForALogin(t *testing.T) {
 		require.NotEqual(t, "visuals", entry.Name(), "nothing is left behind")
 		require.NotContains(t, entry.Name(), "post-pages")
 	}
+}
+
+// Logged in, yt-dlp saves Instagram's media info answer instead of the post
+// page; the post is read from it like from the page.
+func TestALoggedInImagePostIsReadFromTheMediaInfoAnswer(t *testing.T) {
+	fiveImages := []postItem{
+		{imageURL: "https://instagram.fgdl17-1.fna.fbcdn.net/v/t51/one.jpg?stp=1"},
+		{imageURL: "https://scontent.cdninstagram.com/v/t51/two.jpg?stp=2"},
+		{imageURL: "https://instagram.fgdl17-1.fna.fbcdn.net/v/t51/three.jpg?stp=3"},
+		{imageURL: "https://scontent.cdninstagram.com/v/t51/four.jpg?stp=4"},
+		{imageURL: "https://instagram.fgdl17-1.fna.fbcdn.net/v/t51/five.jpg?stp=5"},
+	}
+	t.Run("carousel", func(t *testing.T) {
+		handler, db, _ := newYouTubeTestHandler(t)
+		createHouseProfiles(t, db)
+		_, cdn := installLoggedInInstagramPost(t, handler, fiveImages, true)
+
+		response := performLinkImport(t, handler, map[string]any{"url": postLink})
+		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+		created := decodePostImport(t, response)
+		require.Equal(t, "post", created.Kind)
+		require.Equal(t, 5, created.ImageCount)
+		require.Equal(t, "completed", created.Status)
+		require.Equal(t, []string{
+			fiveImages[0].imageURL, fiveImages[1].imageURL, fiveImages[2].imageURL, fiveImages[3].imageURL, fiveImages[4].imageURL,
+		}, cdn.urls(), "the largest candidate of each item, in order")
+
+		var job models.TranscriptionJob
+		require.NoError(t, db.First(&job, "id = ?", created.JobID).Error)
+		require.NotNil(t, job.SourceDescription)
+		require.Equal(t, postCaption, *job.SourceDescription)
+		require.NotNil(t, job.SourceChannel)
+		require.Equal(t, "@simplifyinai", *job.SourceChannel)
+		visuals := decodeVisuals(t, getVisuals(handler, created.JobID))
+		require.Len(t, visuals.Frames, 5)
+		require.Equal(t, "1/5", visuals.Frames[0].Label)
+	})
+	t.Run("single image", func(t *testing.T) {
+		handler, db, _ := newYouTubeTestHandler(t)
+		createHouseProfiles(t, db)
+		_, cdn := installLoggedInInstagramPost(t, handler, fiveImages[:1], false)
+
+		response := performLinkImport(t, handler, map[string]any{"url": postLink})
+		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+		require.Equal(t, 1, decodePostImport(t, response).ImageCount)
+		require.Equal(t, []string{fiveImages[0].imageURL}, cdn.urls())
+	})
+}
+
+// Cookies are reported expired only when yt-dlp says Instagram dropped the
+// session. A logged-in answer this code cannot read is a download failure:
+// calling it expired would send someone to log in again for nothing.
+func TestALoggedInPostWithoutMediaIsNotAnExpiredLogin(t *testing.T) {
+	t.Run("unreadable answer", func(t *testing.T) {
+		handler, db, _ := newYouTubeTestHandler(t)
+		createHouseProfiles(t, db)
+		installInstagramPost(t, handler, nil, true)
+		installCookieFile(t, handler)
+
+		response := performLinkImport(t, handler, map[string]any{"url": postLink})
+		require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+		require.Equal(t, "download_failed", decodeYouTubeError(t, response).Code)
+		require.Equal(t, int64(0), countJobs(t, db))
+	})
+	t.Run("yt-dlp says the session is gone", func(t *testing.T) {
+		handler, db, _ := newYouTubeTestHandler(t)
+		createHouseProfiles(t, db)
+		installInstagramPost(t, handler, nil, true)
+		installCookieFile(t, handler)
+		t.Setenv("FAKE_POST_STDERR", "WARNING: [Instagram] The provided Instagram account cookies are no longer valid\n"+
+			"ERROR: [Instagram] DfdtAkRG_g9: No video formats found!")
+
+		response := performLinkImport(t, handler, map[string]any{"url": postLink})
+		require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+		require.Equal(t, "instagram_cookies_expired", decodeYouTubeError(t, response).Code)
+	})
 }
 
 // Image URLs come from a page fetched off the internet, so only Instagram's

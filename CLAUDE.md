@@ -315,11 +315,15 @@ fail with "No video formats found". When the metadata call fails that way
 (`internal/api/instagram_post.go`), the import takes the post path: yt-dlp runs
 with `--write-pages --skip-download` in a temp folder
 `<UploadDir>/post-pages-<job>` (removed afterwards, exit status ignored), and
-every `application/json` script blob in the page dumps is walked for the object
-whose `code` is the post's shortcode and that has `image_versions2` or
-`carousel_media`. No such object is Instagram's login wall: 502
-`instagram_login_required` (`instagram_cookies_expired` when the fetch carried
-cookies); a rate-limit or login refusal in yt-dlp's stderr keeps its own code. The items are the carousel entries, or the post itself; a
+every dump is read twice: as whole JSON (what a logged-in fetch saves, Instagram's
+media info answer) and for its `application/json` script blobs (the anonymous
+post page). Each is walked for the object whose `code` is the post's shortcode
+and that has `image_versions2` or `carousel_media`. No such object is
+Instagram's login wall, 502 `instagram_login_required`, when the fetch was
+anonymous. With cookies it is 502 `instagram_cookies_expired` only when yt-dlp
+reports the account cookies are no longer valid, otherwise 502 `download_failed`
+with the answer's key paths logged (keys only). A rate-limit or login refusal in
+yt-dlp's stderr keeps its own code. The items are the carousel entries, or the post itself; a
 video item contributes its cover image, labelled "n/total video" and is not
 transcribed. Only https URLs on `cdninstagram.com`, `fbcdn.net` or their
 subdomains are fetched (redirects included), each checked before the first

@@ -113,8 +113,9 @@ func newImageClient(proxy string, transport http.RoundTripper, allowedHost func(
 
 // fetchInstagramPost reads a post's media from the page yt-dlp fetched. yt-dlp
 // fails on image posts by design, so its exit status is ignored and only the
-// page dumps it leaves in its working directory matter. A page with no media
-// is Instagram's login wall.
+// dumps it leaves in its working directory matter. Anonymous fetches save the
+// post page; logged-in fetches save the media info answer, bare JSON. An
+// anonymous answer with no media is Instagram's login wall.
 func (h *Handler) fetchInstagramPost(ctx context.Context, link, jobID string) (*instagramPost, *linkFailure) {
 	parsed, err := url.Parse(link)
 	if err != nil {
@@ -148,10 +149,16 @@ func (h *Handler) fetchInstagramPost(ctx context.Context, link, jobID string) (*
 
 	dumps, _ := filepath.Glob(filepath.Join(pagesDir, "*.dump"))
 	var media map[string]any
+	var answerPaths []string
 	for _, dump := range dumps {
 		content, readErr := os.ReadFile(dump)
 		if readErr != nil {
 			continue
+		}
+		var whole any
+		if json.Unmarshal(bytes.TrimSpace(content), &whole) == nil {
+			answerPaths = append(answerPaths, jsonKeyPaths(whole)...)
+			media = preferMedia(media, findPostMedia(whole, shortcode))
 		}
 		for _, blob := range jsonScriptPattern.FindAllSubmatch(content, -1) {
 			var decoded any
@@ -162,9 +169,15 @@ func (h *Handler) fetchInstagramPost(ctx context.Context, link, jobID string) (*
 		}
 	}
 	if media == nil {
-		logger.Warn("Instagram post page carried no media", "job_id", jobID, "stderr", stderr.String())
-		wall := withCookiesExpired(linkFailure{http.StatusBadGateway, "instagram_login_required", "Instagram asked for a login before showing this post. Try again later."}, cookiesUsed)
-		return nil, &wall
+		logger.Warn("Instagram post page carried no media", "job_id", jobID, "stderr", stderr.String(), "answer_key_paths", answerPaths)
+		if !cookiesUsed {
+			return nil, &linkFailure{http.StatusBadGateway, "instagram_login_required", "Instagram asked for a login before showing this post. Try again later."}
+		}
+		if strings.Contains(strings.ToLower(stderr.String()), "account cookies are no longer valid") {
+			expired := withCookiesExpired(linkFailure{http.StatusBadGateway, "instagram_login_required", "Instagram asked for a login before showing this post. Try again later."}, cookiesUsed)
+			return nil, &expired
+		}
+		return nil, &linkFailure{http.StatusBadGateway, "download_failed", "Instagram's answer for this post could not be read. Try again later."}
 	}
 
 	items := carouselItems(media)

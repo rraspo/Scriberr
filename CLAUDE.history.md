@@ -1,5 +1,7 @@
 # CLAUDE.history.md — Scriberr fork
 
+- 2026-11-30 — Logged-in Instagram image posts were reported as expired cookies because yt-dlp saves the media info API answer, not the page. That answer is now read, and expiry is reported only on yt-dlp's own expiry warning; any other unreadable answer is `download_failed` with its key paths logged.
+
 - 2026-11-29 — The owner set up an X account. X now goes through the egress proxy, uses its cookie file for yt-dlp, and imports Articles in full through X's logged-in API instead of the public preview; read via X's articleReaderModeByTweetIdQuery; TweetResultByRestId returns only a summary.
 
 - 2026-11-29 — The owner asked to import an X post and Buzon refused the link. X status links are now imported: videos through yt-dlp, text and image posts and Articles from X's anonymous embed endpoint (Articles keep only their public title, opening and cover); the links body flags an Article's public preview with `preview`.

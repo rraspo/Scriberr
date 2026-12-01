@@ -186,16 +186,6 @@ func TestALoginWallWithCookiesSaysTheCookiesExpired(t *testing.T) {
 		require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
 		require.Equal(t, "instagram_cookies_expired", decodeYouTubeError(t, response).Code)
 	})
-	t.Run("post page without media", func(t *testing.T) {
-		handler, db, _ := newYouTubeTestHandler(t)
-		createHouseProfiles(t, db)
-		installInstagramPost(t, handler, nil, true)
-		installCookieFile(t, handler)
-
-		response := performLinkImport(t, handler, map[string]any{"url": postLink})
-		require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
-		require.Equal(t, "instagram_cookies_expired", decodeYouTubeError(t, response).Code)
-	})
 	t.Run("no cookie file keeps login_required", func(t *testing.T) {
 		installFakeSocialYtDlp(t, "ig_login")
 		handler, db, _ := newYouTubeTestHandler(t)
