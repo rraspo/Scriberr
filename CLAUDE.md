@@ -74,6 +74,12 @@ Do not substitute a local Docker build when the Docker socket is unavailable.
   never skew, and runs `watch --source whatsapp` so the WhatsApp audio it uploads is told
   apart from meetings by its job `source`.
 - **Hard rules:** never tag or run `latest` (a rollback must name exactly what was running).
+  The runtime's Python base and uv are pinned to exact versions in the Dockerfile: the
+  WhisperX environments sit on the mounted `whisperx-env` volume, and a different
+  interpreter makes the startup check rebuild them (the app does not answer meanwhile, and a
+  half-built WhisperX env is repaired with `uv sync --all-extras --dev` in
+  `/app/whisperx-env/WhisperX` as uid 1000, then a restart). Bump them only on purpose, with
+  that rebuild planned.
   Before every recreate, copy the sqlite DB with its `-wal` and `-shm` siblings into the
   stack's `backups/` folder (the bare `.db` is stale in WAL mode). The compose edit preserves
   `QUEUE_WORKERS=1`, the memory/cpu limits and all data/env/cache mounts. Secrets (HF token env

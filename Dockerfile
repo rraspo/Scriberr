@@ -49,7 +49,9 @@ RUN mkdir -p /out/bin/cli \
 ########################
 # Runtime stage
 ########################
-FROM python:3.11-slim AS runtime
+# Python and uv are pinned exactly: the WhisperX environments live on a mounted
+# volume, and a different interpreter makes uv rebuild them on first start.
+FROM python:3.11.18-slim-trixie AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
   HOST=0.0.0.0 \
@@ -72,7 +74,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # Install uv (fast Python package manager) directly to system PATH
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
+RUN curl -LsSf https://astral.sh/uv/0.13.10/install.sh | sh \
   && cp /root/.local/bin/uv /usr/local/bin/uv \
   && chmod 755 /usr/local/bin/uv \
   && uv --version
