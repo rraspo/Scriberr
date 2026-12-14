@@ -1,5 +1,7 @@
 # CLAUDE.history.md — Scriberr fork
 
+- 2026-12-14 — The owner reported an English Plaud standup transcribed as Spanish: uploads without a profile always got the Spanish default. Such jobs are now flagged and their language is detected before transcribing, switching to the matching profile when confident.
+
 - 2026-12-14 — For Mission Control's meeting reports: `?t=` deep links seek the recording, and a house glossary file is appended to every job's initial prompt. Wiring it showed `initial_prompt` had never reached whisperx on either path (a profile's prompt was silently dropped); both now pass it, and both GPU wrappers gained `--initial-prompt-b64`.
 
 - 2026-11-30 — The d08b73b build picked up Python 3.11.18 and uv 0.13.10 from unpinned sources; the startup check emptied the mounted WhisperX venv, so the app was down about 12 minutes and WhisperX unusable until a manual `uv sync`. The runtime base and uv are now pinned to those versions.

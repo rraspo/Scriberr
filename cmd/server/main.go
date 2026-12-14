@@ -15,6 +15,7 @@ import (
 	"scriberr/internal/auth"
 	"scriberr/internal/config"
 	"scriberr/internal/database"
+	"scriberr/internal/langdetect"
 	"scriberr/internal/processing"
 	"scriberr/internal/queue"
 	"scriberr/internal/repository"
@@ -121,6 +122,7 @@ func main() {
 	unifiedProcessor := transcription.NewUnifiedJobProcessor(jobRepo, cfg.TempDir, cfg.TranscriptsDir)
 	unifiedProcessor.GetUnifiedService().SetBroadcaster(broadcaster)
 	unifiedProcessor.GetUnifiedService().SetProfileRepository(profileRepo)
+	unifiedProcessor.GetUnifiedService().SetLanguageDetector(&langdetect.WhisperDetector{EnvPath: cfg.WhisperXEnv, TempDir: cfg.TempDir})
 
 	// One extractor instance serves both enrollment and identification: it
 	// holds no per-request state, only the path of its Python environment.

@@ -126,6 +126,20 @@ The profile create and update APIs require `remote_host`, `remote_user`, and
 A possible follow-up is adding a test-connection action to the transcription
 profile form; it is not part of the current execution-field UI.
 
+## Language detection for automatic uploads
+
+A job queued by an upload's auto-transcription, with the user's default profile
+and no explicit choice, carries `profile_auto_selected`. Before such a job
+transcribes, `internal/langdetect` cuts its first 10 minutes to mono 16 kHz and
+runs faster-whisper `small` language detection on the local CPU with VAD (three
+speech windows at most). When the probability is at least 0.7, the job switches
+to the profile matching that base language (non-fallback first, then default,
+then oldest), and its parameters, diarization, profile name and execution
+snapshot are replaced and stored before the glossary is applied. A detector
+failure, a lower probability or no matching profile keeps the default profile.
+An explicit start (`POST .../start`) clears the flag, so a chosen profile is
+never replaced.
+
 ## Remote WhisperX transport contract
 
 Remote WhisperX execution uses Go-native `golang.org/x/crypto/ssh` only. The

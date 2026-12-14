@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"scriberr/internal/glossary"
+	"scriberr/internal/langdetect"
 	"scriberr/internal/models"
 	"scriberr/internal/repository"
 	"scriberr/internal/sse"
@@ -55,6 +56,7 @@ type UnifiedTranscriptionService struct {
 	webhookService        *webhook.Service
 	broadcaster           *sse.Broadcaster
 	speakerIdentifier     *SpeakerIdentifier
+	languageDetector      langdetect.Detector
 }
 
 // NewUnifiedTranscriptionService creates a new unified transcription service
@@ -137,12 +139,66 @@ func (u *UnifiedTranscriptionService) resolveFallback(ctx context.Context, jobLa
 	}
 	logger.Info("Resolved fallback profile", "profile", chosen.Name, "execution_mode", chosen.ExecutionMode,
 		"job_language", wanted, "language_matched", matched)
-	return params, models.ProfileExecution{
-		Mode: chosen.ExecutionMode, RemoteHost: chosen.RemoteHost, RemotePort: chosen.RemotePort,
-		RemoteUser: chosen.RemoteUser, RemoteKeyPath: chosen.RemoteKeyPath,
-		RemoteWorkDir: chosen.RemoteWorkDir, RemoteCommandPrefix: chosen.RemoteCommandPrefix,
-		ConnectTimeoutSeconds: chosen.RemoteConnectTimeoutSeconds,
+	return params, executionFromProfile(chosen)
+}
+
+// executionFromProfile snapshots a profile's execution target onto a job.
+func executionFromProfile(profile *models.TranscriptionProfile) models.ProfileExecution {
+	return models.ProfileExecution{
+		Mode: profile.ExecutionMode, RemoteHost: profile.RemoteHost, RemotePort: profile.RemotePort,
+		RemoteUser: profile.RemoteUser, RemoteKeyPath: profile.RemoteKeyPath,
+		RemoteWorkDir: profile.RemoteWorkDir, RemoteCommandPrefix: profile.RemoteCommandPrefix,
+		ConnectTimeoutSeconds: profile.RemoteConnectTimeoutSeconds,
 	}
+}
+
+// SetLanguageDetector supplies the detector used to pick a profile by spoken
+// language for jobs whose profile was chosen automatically.
+func (u *UnifiedTranscriptionService) SetLanguageDetector(detector langdetect.Detector) {
+	u.languageDetector = detector
+}
+
+// chooseProfileByLanguage switches a job whose profile was picked
+// automatically to the profile matching its detected language. Any doubt
+// (detector failure, low confidence, no matching profile) keeps the profile.
+func (u *UnifiedTranscriptionService) chooseProfileByLanguage(ctx context.Context, job *models.TranscriptionJob) {
+	if !job.ProfileAutoSelected || u.languageDetector == nil || u.profileRepo == nil {
+		return
+	}
+	result, err := u.languageDetector.Detect(ctx, job.AudioPath)
+	if err != nil {
+		logger.Warn("Language detection failed, keeping profile", "job_id", job.ID, "error", err.Error())
+		return
+	}
+	language, confident := langdetect.Confident(result)
+	if !confident {
+		logger.Info("Language detection unsure, keeping profile", "job_id", job.ID,
+			"language", result.Language, "probability", result.Probability)
+		return
+	}
+	profiles, _, err := u.profileRepo.List(ctx, 0, 1000)
+	if err != nil {
+		logger.Warn("Cannot list profiles for language switch", "job_id", job.ID, "error", err.Error())
+		return
+	}
+	match := langdetect.MatchProfile(profiles, language)
+	if match == nil {
+		logger.Info("No profile for detected language, keeping profile", "job_id", job.ID, "language", language)
+		return
+	}
+	if job.ProfileName != nil && *job.ProfileName == match.Name {
+		logger.Info("Detected language matches profile", "job_id", job.ID, "language", language, "profile", match.Name)
+		return
+	}
+	job.Parameters = match.Parameters
+	job.Diarization = match.Parameters.Diarize
+	job.ProfileName = &match.Name
+	job.Execution = executionFromProfile(match)
+	if err := u.jobRepo.Update(ctx, job); err != nil {
+		logger.Error("Cannot save language-selected profile", "job_id", job.ID, "error", err.Error())
+	}
+	logger.Info("Switched profile by detected language", "job_id", job.ID, "language", language,
+		"probability", result.Probability, "profile", match.Name)
 }
 
 // Initialize prepares all registered models for use
@@ -198,6 +254,7 @@ func (u *UnifiedTranscriptionService) ProcessJob(ctx context.Context, jobID stri
 		return fmt.Errorf("failed to get job: %w", err)
 	}
 
+	u.chooseProfileByLanguage(ctx, job)
 	u.applyGlossary(ctx, job)
 
 	// Create execution record

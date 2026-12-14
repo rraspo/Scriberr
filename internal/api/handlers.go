@@ -19,6 +19,7 @@ import (
 
 	"scriberr/internal/auth"
 	"scriberr/internal/config"
+	"scriberr/internal/langdetect"
 	"scriberr/internal/llm"
 	"scriberr/internal/models"
 	"scriberr/internal/processing"
@@ -357,6 +358,7 @@ func (h *Handler) UploadAudio(c *gin.Context) {
 				job.Execution = profileExecutionSnapshot(profile)
 				job.Diarization = profile.Parameters.Diarize
 				job.ProfileName = &profile.Name
+				job.ProfileAutoSelected = true
 				job.Status = models.StatusPending
 
 				// Update the job in database
@@ -466,6 +468,7 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 				job.Parameters = profile.Parameters
 				job.Execution = profileExecutionSnapshot(profile)
 				job.Diarization = profile.Parameters.Diarize
+				job.ProfileAutoSelected = true
 				job.Status = models.StatusPending
 				if err := h.jobRepo.Update(c.Request.Context(), &job); err == nil {
 					if err := h.taskQueue.EnqueueJob(jobID); err != nil {
@@ -1036,6 +1039,7 @@ func (h *Handler) StartTranscription(c *gin.Context) {
 	job.Parameters = *requestParams
 	job.Execution = execution
 	job.ProfileName = profileName
+	job.ProfileAutoSelected = false
 	job.Diarization = requestParams.Diarize
 	job.Status = models.StatusPending
 
@@ -2740,36 +2744,11 @@ func (h *Handler) saveYouTubeThumbnail(ctx context.Context, uploadDir, jobID, vi
 // profile by base language: non-fallback first, then the default, then the
 // oldest. Only fallback matches are suggested when nothing else fits.
 func suggestProfileForLanguage(profiles []models.TranscriptionProfile, language string) *string {
-	base := strings.ToLower(language)
-	if cut := strings.IndexAny(base, "-_"); cut >= 0 {
-		base = base[:cut]
-	}
-	if base == "" {
+	match := langdetect.MatchProfile(profiles, language)
+	if match == nil {
 		return nil
 	}
-	var best *models.TranscriptionProfile
-	better := func(candidate, current *models.TranscriptionProfile) bool {
-		if candidate.IsFallback != current.IsFallback {
-			return !candidate.IsFallback
-		}
-		if candidate.IsDefault != current.IsDefault {
-			return candidate.IsDefault
-		}
-		return candidate.CreatedAt.Before(current.CreatedAt)
-	}
-	for index := range profiles {
-		candidate := &profiles[index]
-		if candidate.Parameters.Language == nil || strings.ToLower(*candidate.Parameters.Language) != base {
-			continue
-		}
-		if best == nil || better(candidate, best) {
-			best = candidate
-		}
-	}
-	if best == nil {
-		return nil
-	}
-	return &best.ID
+	return &match.ID
 }
 
 // GetJobThumbnail serves the thumbnail saved with a job.

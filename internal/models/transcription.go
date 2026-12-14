@@ -25,6 +25,7 @@ type TranscriptionJob struct {
 	SourceDescription     *string        `json:"source_description,omitempty" gorm:"type:text"`
 	ExternalID            *string        `json:"external_id,omitempty" gorm:"type:text;index"`
 	ProfileName           *string        `json:"profile_name,omitempty" gorm:"type:text"`
+	ProfileAutoSelected   bool           `json:"profile_auto_selected" gorm:"type:boolean;not null;default:false"`
 	LinkKind              *string        `json:"link_kind,omitempty" gorm:"type:text"` // "post" for an image post, nil otherwise
 	ThumbnailPath         *string        `json:"thumbnail_path,omitempty" gorm:"type:text"`
 	VideoPath             *string        `json:"-" gorm:"type:text"`

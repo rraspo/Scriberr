@@ -168,3 +168,20 @@ func TestStartTranscriptionWithUnknownProfileFails(t *testing.T) {
 	require.NoError(t, db.First(&job, "id = ?", "job-unknown-profile").Error)
 	require.Equal(t, models.StatusUploaded, job.Status)
 }
+
+// An explicit start is the caller's choice; language detection must not
+// replace it.
+func TestStartTranscriptionClearsAutomaticProfileChoice(t *testing.T) {
+	handler, db := newStartTranscriptionTestHandler(t)
+	profile := createRemoteProfile(t, db)
+	require.NoError(t, db.Create(&models.TranscriptionJob{
+		ID: "job-auto", AudioPath: "/data/uploads/job-auto.wav", Status: models.StatusFailed, ProfileAutoSelected: true,
+	}).Error)
+
+	response := performStartRequest(t, handler, "job-auto", "?profile_id="+profile.ID, profile.Parameters)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+
+	var job models.TranscriptionJob
+	require.NoError(t, db.First(&job, "id = ?", "job-auto").Error)
+	require.False(t, job.ProfileAutoSelected)
+}
