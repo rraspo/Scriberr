@@ -647,6 +647,9 @@ func (w *WhisperXAdapter) buildWhisperXArgs(input interfaces.AudioInput, params 
 	if language := w.GetStringParameter(params, "language"); language != "" {
 		args = append(args, "--language", language)
 	}
+	if prompt := w.GetStringParameter(params, "initial_prompt"); strings.TrimSpace(prompt) != "" {
+		args = append(args, "--initial_prompt", prompt)
+	}
 
 	// VAD settings
 	args = append(args, "--vad_method", w.GetStringParameter(params, "vad_method"))

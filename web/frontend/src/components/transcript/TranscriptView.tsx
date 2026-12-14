@@ -58,6 +58,7 @@ interface TranscriptViewProps {
     isPlaying: boolean;
     speakerMappings: Record<string, string>;
     autoScrollEnabled: boolean;
+    scrollToTime?: number;
     onSeek: (time: number) => void;
     className?: string;
 }
@@ -69,6 +70,7 @@ export const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(({
     isPlaying,
     speakerMappings,
     autoScrollEnabled,
+    scrollToTime,
     onSeek,
     className
 }, ref) => {
@@ -210,6 +212,53 @@ export const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(({
             el.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'center' });
         }
     }, [activeSegmentIndex, autoScrollEnabled, isPlaying, mode, prefersReducedMotion]);
+
+    // One-shot scroll for a deep link: centres the word (compact) or segment
+    // (expanded) at scrollToTime once the transcript is laid out, whether or not
+    // playback or auto-scroll is active, and never again for the same value.
+    const scrolledToTimeRef = useRef<number | null>(null);
+    useEffect(() => {
+        if (scrollToTime === undefined || scrolledToTimeRef.current === scrollToTime) return;
+        const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+
+        if (mode === 'expanded' && expandedData.length) {
+            let targetIndex = 0;
+            for (let i = expandedData.length - 1; i >= 0; i--) {
+                if (expandedData[i].start <= scrollToTime) { targetIndex = i; break; }
+            }
+            const el = segmentRefs.current[targetIndex];
+            if (!el) return;
+            scrolledToTimeRef.current = scrollToTime;
+            el.scrollIntoView({ behavior, block: 'center' });
+            return;
+        }
+
+        const container = containerRef.current;
+        const textNode = container?.firstChild;
+        if (!container || !textNode || textNode.nodeType !== Node.TEXT_NODE) return;
+        const wordIndex = findActiveWordIndex(offsets, scrollToTime);
+        if (wordIndex === -1) return;
+        const targetWord = offsets[wordIndex];
+        if (targetWord.endChar > (textNode as Text).length) return;
+
+        try {
+            const range = new Range();
+            range.setStart(textNode, targetWord.startChar);
+            range.setEnd(textNode, targetWord.endChar);
+            const rect = range.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) return;
+            scrolledToTimeRef.current = scrollToTime;
+            const scrollOffset = rect.top - window.innerHeight / 2;
+            const scrollParent = getScrollParent(container);
+            if (scrollParent) {
+                scrollParent.scrollBy({ top: scrollOffset, behavior });
+            } else {
+                window.scrollBy({ top: scrollOffset, behavior });
+            }
+        } catch {
+            // Ignore range errors (can happen transiently if content reflows mid-computation)
+        }
+    }, [scrollToTime, mode, offsets, expandedData, prefersReducedMotion]);
 
     // 2. Highlight Effect for Expanded View
     useEffect(() => {

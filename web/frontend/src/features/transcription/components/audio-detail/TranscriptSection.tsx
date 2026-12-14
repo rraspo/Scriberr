@@ -17,6 +17,7 @@ interface TranscriptSectionProps {
     speakerMappings: Record<string, string>;
     transcriptMode: 'compact' | 'expanded';
     autoScrollEnabled: boolean;
+    scrollToTime?: number;
     speakerRenameOpen: boolean;
     setSpeakerRenameOpen: (open: boolean) => void;
 }
@@ -30,6 +31,7 @@ export function TranscriptSection({
     speakerMappings,
     transcriptMode,
     autoScrollEnabled,
+    scrollToTime,
     speakerRenameOpen,
     setSpeakerRenameOpen,
     className
@@ -85,6 +87,7 @@ export function TranscriptSection({
                         onSeek={handleSeek}
                         speakerMappings={speakerMappings}
                         autoScrollEnabled={autoScrollEnabled}
+                        scrollToTime={scrollToTime}
                     />
                 </div>
             </div>

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -157,6 +158,9 @@ func (e *RemoteWhisperXExecutor) submitCommand(jobID string, params map[string]i
 	}
 	if value := parameterInt(params, "max_speakers"); value > 0 {
 		parts = append(parts, "--max-speakers", strconv.Itoa(value))
+	}
+	if prompt := parameterString(params, "initial_prompt"); strings.TrimSpace(prompt) != "" {
+		parts = append(parts, "--initial-prompt-b64", base64.RawURLEncoding.EncodeToString([]byte(prompt)))
 	}
 	for i := range parts {
 		parts[i] = shellArg(parts[i])

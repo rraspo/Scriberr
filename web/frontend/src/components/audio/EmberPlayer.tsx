@@ -13,12 +13,13 @@ export interface EmberPlayerProps {
     src?: string;
     audioId?: string;
     className?: string;
+    initialTime?: number;
     onTimeUpdate?: (time: number) => void;
     onPlayStateChange?: (isPlaying: boolean) => void;
 }
 
 export const EmberPlayer = forwardRef<EmberPlayerRef, EmberPlayerProps>(
-    ({ src, audioId, className, onTimeUpdate, onPlayStateChange }, ref) => {
+    ({ src, audioId, className, initialTime, onTimeUpdate, onPlayStateChange }, ref) => {
         const audioRef = useRef<HTMLAudioElement>(null);
         const progressRef = useRef<HTMLDivElement>(null);
 
@@ -71,12 +72,36 @@ export const EmberPlayer = forwardRef<EmberPlayerRef, EmberPlayerProps>(
             }
         };
 
+        // Applies the deep-link start time once per source and value. Seeking before
+        // metadata has loaded can be lost, so this runs on loadedmetadata and also
+        // right away when the element already has its metadata.
+        const appliedInitialRef = useRef<string | null>(null);
+        const applyInitialTime = () => {
+            const audio = audioRef.current;
+            if (!audio || initialTime === undefined || audio.readyState < 1) return;
+            const appliedKey = `${streamUrl}|${initialTime}`;
+            if (appliedInitialRef.current === appliedKey) return;
+            appliedInitialRef.current = appliedKey;
+            const target = Number.isFinite(audio.duration)
+                ? Math.min(Math.max(initialTime, 0), audio.duration)
+                : Math.max(initialTime, 0);
+            audio.currentTime = target;
+            setCurrentTime(target);
+            onTimeUpdate?.(target);
+        };
+
         const handleLoadedMetadata = () => {
             if (audioRef.current) {
                 setDuration(audioRef.current.duration);
                 setError(null);
+                applyInitialTime();
             }
         };
+
+        useEffect(() => {
+            applyInitialTime();
+            // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, [initialTime, streamUrl]);
 
         // --- 4. Advanced Scrubber Logic ---
         const calculateTimeFromEvent = useCallback((e: React.MouseEvent | MouseEvent) => {

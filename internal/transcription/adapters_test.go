@@ -120,6 +120,11 @@ func (m *MockJobRepository) UpdateExecutionPath(ctx context.Context, jobID, path
 	return args.Error(0)
 }
 
+func (m *MockJobRepository) UpdateInitialPrompt(ctx context.Context, jobID string, prompt *string) error {
+	args := m.Called(ctx, jobID, prompt)
+	return args.Error(0)
+}
+
 func (m *MockJobRepository) FindByStatus(ctx context.Context, status models.JobStatus) ([]models.TranscriptionJob, error) {
 	args := m.Called(ctx, status)
 	if args.Get(0) == nil {

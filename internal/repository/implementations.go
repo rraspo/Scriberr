@@ -63,6 +63,7 @@ type JobRepository interface {
 	UpdateStatus(ctx context.Context, jobID string, status models.JobStatus) error
 	UpdateError(ctx context.Context, jobID string, errorMsg string) error
 	UpdateExecutionPath(ctx context.Context, jobID, path, reason string) error
+	UpdateInitialPrompt(ctx context.Context, jobID string, prompt *string) error
 	FindByStatus(ctx context.Context, status models.JobStatus) ([]models.TranscriptionJob, error)
 	CountByStatus(ctx context.Context, status models.JobStatus) (int64, error)
 	UpdateSummary(ctx context.Context, jobID string, summary string) error
@@ -211,6 +212,10 @@ func (r *jobRepository) UpdateError(ctx context.Context, jobID string, errorMsg 
 func (r *jobRepository) UpdateExecutionPath(ctx context.Context, jobID, path, reason string) error {
 	return r.db.WithContext(ctx).Model(&models.TranscriptionJob{}).Where("id = ?", jobID).
 		Updates(map[string]interface{}{"execution_path": path, "execution_reason": reason}).Error
+}
+
+func (r *jobRepository) UpdateInitialPrompt(ctx context.Context, jobID string, prompt *string) error {
+	return r.db.WithContext(ctx).Model(&models.TranscriptionJob{}).Where("id = ?", jobID).Update("initial_prompt", prompt).Error
 }
 
 func (r *jobRepository) FindByStatus(ctx context.Context, status models.JobStatus) ([]models.TranscriptionJob, error) {

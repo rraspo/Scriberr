@@ -141,6 +141,22 @@ The executor submits audio on stdin to one invocation of
 path. Retrieved files enter the existing WhisperX output parser unchanged, and
 remote stderr is written to the job's existing `transcription.log`.
 
+A non-blank `initial_prompt` reaches whisperx's `--initial_prompt` on every
+path: the local adapter passes it as an exec argument, and the remote command
+adds `--initial-prompt-b64 <text>` encoded as base64url without padding, so it
+crosses `cmd.exe`, `wsl` and bash with no quoting. Every GPU host's wrapper
+must accept that flag (it rejects unknown flags with exit 2, which fails the
+job without fallback), so update the wrappers before an image that sends a new
+flag.
+
+When `SCRIBERR_GLOSSARY_FILE` names a readable, non-blank file
+(`internal/glossary`), its trimmed text, cut to 600 runes on a word boundary,
+is appended after the job's own prompt (separated by a space) when a job
+starts processing, and the result is stored in the job's `initial_prompt`. It
+is applied again to a fallback profile's prompt, never twice to one prompt,
+and the file is re-read for every job because an external runner rewrites it.
+A missing or blank file changes nothing.
+
 Host-key verification uses the first conventional known-hosts file available:
 `~/.ssh/known_hosts`, then `/etc/ssh/ssh_known_hosts`. When neither exists, the
 initial implementation uses `ssh.InsecureIgnoreHostKey`; this is an explicit
@@ -397,6 +413,13 @@ each checked before the first fetch, through the proxy; anything else is 502
 `download_failed` with nothing left behind. The dialog preview of a post
 answers 200 with `kind` `post` and `image_count` and downloads no images, and
 `POST .../visuals` refetches the embed answer and the images.
+
+## Deep link to a second
+
+`/audio/<job id>?t=<seconds>` (integer or decimal) opens the recording with the
+player seeked to that second once its metadata loads, and the transcript
+scrolled to the word or segment there, once per value and without autoplay.
+Any other `t` is ignored. Meeting reports link decisions this way.
 
 ## Job source description
 

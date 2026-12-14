@@ -1,5 +1,7 @@
 # CLAUDE.history.md — Scriberr fork
 
+- 2026-12-14 — For Mission Control's meeting reports: `?t=` deep links seek the recording, and a house glossary file is appended to every job's initial prompt. Wiring it showed `initial_prompt` had never reached whisperx on either path (a profile's prompt was silently dropped); both now pass it, and both GPU wrappers gained `--initial-prompt-b64`.
+
 - 2026-11-30 — The d08b73b build picked up Python 3.11.18 and uv 0.13.10 from unpinned sources; the startup check emptied the mounted WhisperX venv, so the app was down about 12 minutes and WhisperX unusable until a manual `uv sync`. The runtime base and uv are now pinned to those versions.
 
 - 2026-11-30 — Logged-in Instagram image posts were reported as expired cookies because yt-dlp saves the media info API answer, not the page. That answer is now read, and expiry is reported only on yt-dlp's own expiry warning; any other unreadable answer is `download_failed` with its key paths logged.

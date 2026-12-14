@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { sourceAppearance, sourceLinkLabel } from "@/features/transcription/sourceAppearance";
 import { SourceCaption } from "@/features/transcription/components/SourceCaption";
 import { JobVisualsSection } from "@/features/transcription/components/JobVisualsSection";
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { parseDeepLinkTime } from "@/features/transcription/utils/deepLinkTime";
 import { EmberPlayer, type EmberPlayerRef } from "@/components/audio/EmberPlayer";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +62,8 @@ export const AudioDetailView = function AudioDetailView({ audioId: propAudioId }
     const { audioId: paramAudioId } = useParams<{ audioId: string }>();
     const audioId = propAudioId || paramAudioId;
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const deepLinkTime = parseDeepLinkTime(searchParams.get('t'));
 
     // Refs
     const audioPlayerRef = useRef<EmberPlayerRef>(null);
@@ -455,6 +458,7 @@ export const AudioDetailView = function AudioDetailView({ audioId: propAudioId }
                                             <EmberPlayer
                                                 ref={audioPlayerRef}
                                                 audioId={audioId}
+                                                initialTime={deepLinkTime}
                                                 onTimeUpdate={handleTimeUpdate}
                                                 onPlayStateChange={setIsPlaying}
                                             />
@@ -489,6 +493,7 @@ export const AudioDetailView = function AudioDetailView({ audioId: propAudioId }
                                     speakerMappings={speakerMappings}
                                     transcriptMode={transcriptMode}
                                     autoScrollEnabled={autoScrollEnabled}
+                                    scrollToTime={deepLinkTime}
                                     speakerRenameOpen={speakerRenameOpen}
                                     setSpeakerRenameOpen={setSpeakerRenameOpen}
                                     isPlaying={isPlaying}

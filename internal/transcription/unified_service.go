@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"scriberr/internal/glossary"
 	"scriberr/internal/models"
 	"scriberr/internal/repository"
 	"scriberr/internal/sse"
@@ -128,6 +129,9 @@ func (u *UnifiedTranscriptionService) resolveFallback(ctx context.Context, jobLa
 	}
 
 	params := u.convertToWhisperXParams(chosen.Parameters)
+	if prompt := glossary.FromEnv(chosen.Parameters.InitialPrompt); prompt != nil {
+		params["initial_prompt"] = *prompt
+	}
 	if !matched && wanted != "" {
 		params["language"] = wanted
 	}
@@ -162,6 +166,24 @@ func (u *UnifiedTranscriptionService) Initialize(ctx context.Context) error {
 	return nil
 }
 
+// applyGlossary appends the shared glossary to the job's initial prompt and
+// stores the result, so the recording shows the prompt it was transcribed with.
+func (u *UnifiedTranscriptionService) applyGlossary(ctx context.Context, job *models.TranscriptionJob) {
+	current := job.Parameters.InitialPrompt
+	updated := glossary.FromEnv(current)
+	if (current == nil) == (updated == nil) && (current == nil || *current == *updated) {
+		return
+	}
+	job.Parameters.InitialPrompt = updated
+	if err := u.jobRepo.UpdateInitialPrompt(ctx, job.ID, updated); err != nil {
+		logger.Error("Failed to store glossary prompt", "job_id", job.ID, "error", err)
+		return
+	}
+	if updated != nil {
+		logger.Info("Applied glossary to initial prompt", "job_id", job.ID, "prompt_length", len(*updated))
+	}
+}
+
 // ProcessJob processes a transcription job using the new adapter architecture
 //
 //nolint:gocyclo // Complex orchestration required
@@ -175,6 +197,8 @@ func (u *UnifiedTranscriptionService) ProcessJob(ctx context.Context, jobID stri
 	if err != nil {
 		return fmt.Errorf("failed to get job: %w", err)
 	}
+
+	u.applyGlossary(ctx, job)
 
 	// Create execution record
 	execution := &models.TranscriptionJobExecution{
