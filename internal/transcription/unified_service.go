@@ -254,6 +254,13 @@ func (u *UnifiedTranscriptionService) ProcessJob(ctx context.Context, jobID stri
 		return fmt.Errorf("failed to get job: %w", err)
 	}
 
+	// The column default reads as a CPU run until a tier records itself, so clear it here.
+	if err := u.jobRepo.UpdateExecutionPath(ctx, job.ID, "", ""); err != nil {
+		logger.Warn("Could not clear execution path", "job_id", job.ID, "error", err)
+	}
+	job.ExecutionPath = ""
+	job.ExecutionReason = ""
+
 	u.chooseProfileByLanguage(ctx, job)
 	u.applyGlossary(ctx, job)
 

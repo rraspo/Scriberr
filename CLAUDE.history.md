@@ -1,5 +1,7 @@
 # CLAUDE.history.md — Scriberr fork
 
+- 2026-12-16 — The owner saw "Slow path · CPU" on a job that ran on the 4090: a new job kept the `local` column default for about 50 s of language detection and conversion before its GPU tier recorded itself. The path is now cleared when processing starts.
+
 - 2026-12-14 — The owner reported an English Plaud standup transcribed as Spanish: uploads without a profile always got the Spanish default. Such jobs are now flagged and their language is detected before transcribing, switching to the matching profile when confident.
 
 - 2026-12-14 — For Mission Control's meeting reports: `?t=` deep links seek the recording, and a house glossary file is appended to every job's initial prompt. Wiring it showed `initial_prompt` had never reached whisperx on either path (a profile's prompt was silently dropped); both now pass it, and both GPU wrappers gained `--initial-prompt-b64`.

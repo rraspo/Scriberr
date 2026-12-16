@@ -204,7 +204,10 @@ the host never touches the next run's files.
 Each transcription job stores `execution_path` as `remote`, `remote-fallback`
 (ran on the second GPU host), `local`, or `local-fallback`, plus a short
 `execution_reason`, recorded as each tier starts so a running job shows where
-it is. Both fields are returned by the job API. The job view badges every path
+it is. Both are cleared when a job starts processing (the column default
+`local` would otherwise read as a CPU run during language detection and audio
+conversion), so a job shows no path until its first tier records one. Both
+fields are returned by the job API. The job view badges every path
 (GPU, Fallback GPU, CPU, CPU fallback); a job processing on a CPU tier shows an
 amber "Slow path · CPU" badge so a long run never reads as a hang.
 

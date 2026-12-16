@@ -51,6 +51,7 @@ func TestWebhookIntegration_Failure(t *testing.T) {
 
 	// Mock expectations
 	mockRepo.On("FindWithAssociations", mock.Anything, jobID).Return(job, nil)
+	mockRepo.On("UpdateExecutionPath", mock.Anything, jobID, "", "").Return(nil)
 	mockRepo.On("CreateExecution", mock.Anything, mock.Anything).Return(nil)
 	mockRepo.On("UpdateExecution", mock.Anything, mock.Anything).Return(nil)
 
