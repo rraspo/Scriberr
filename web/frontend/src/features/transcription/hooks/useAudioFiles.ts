@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/hooks/useAuth';
+import { uploadWithProgress, type UploadProgressEvent } from '@/features/transcription/utils/uploadWithProgress';
 
 export interface AudioFile {
     id: string;
@@ -121,7 +122,7 @@ export function useAudioUpload() {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: async ({ file, isVideo }: { file: File, isVideo: boolean }) => {
+        mutationFn: async ({ file, isVideo, onProgress }: { file: File, isVideo: boolean, onProgress?: (progress: UploadProgressEvent) => void }) => {
             const formData = new FormData();
             const fieldName = isVideo ? 'video' : 'audio';
             const endpoint = isVideo ? '/api/v1/transcription/upload-video' : '/api/v1/transcription/upload';
@@ -129,16 +130,12 @@ export function useAudioUpload() {
             formData.append(fieldName, file);
             formData.append('title', file.name.replace(/\.[^/.]+$/, ''));
 
-            const response = await fetch(endpoint, {
-                method: 'POST',
+            return uploadWithProgress({
+                url: endpoint,
+                formData,
                 headers: getAuthHeaders(),
-                body: formData,
+                onProgress,
             });
-
-            if (!response.ok) {
-                throw new Error('Upload failed');
-            }
-            return response.json();
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['audioFiles'] });
@@ -151,7 +148,7 @@ export function useMultiTrackUpload() {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: async ({ files, aupFile, title }: { files: File[], aupFile: File, title: string }) => {
+        mutationFn: async ({ files, aupFile, title, onProgress }: { files: File[], aupFile: File, title: string, onProgress?: (progress: UploadProgressEvent) => void }) => {
             const formData = new FormData();
             formData.append('title', title);
             formData.append('aup', aupFile);
@@ -160,17 +157,12 @@ export function useMultiTrackUpload() {
                 formData.append('tracks', file);
             });
 
-            const response = await fetch("/api/v1/transcription/upload-multitrack", {
-                method: "POST",
+            return uploadWithProgress({
+                url: "/api/v1/transcription/upload-multitrack",
+                formData,
                 headers: getAuthHeaders(),
-                body: formData,
+                onProgress,
             });
-
-            if (!response.ok) {
-                const errorData = await response.json();
-                throw new Error(errorData.error || 'Upload failed');
-            }
-            return response.json();
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['audioFiles'] });

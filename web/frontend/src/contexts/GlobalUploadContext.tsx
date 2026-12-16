@@ -3,12 +3,21 @@ import {
     useContext,
     useState,
     useCallback,
+    useEffect,
+    useRef,
     type PropsWithChildren,
 } from "react";
 import { useLocation } from "react-router-dom";
 import { useAudioUpload, useMultiTrackUpload } from "@/features/transcription/hooks/useAudioFiles";
-import { useToast } from "@/components/ui/toast";
 import { MultiTrackUploadDialog } from "@/features/transcription/components/MultiTrackUploadDialog";
+import {
+    UploadProgressPanel,
+    type UploadProgressItem,
+} from "@/features/transcription/components/UploadProgressPanel";
+import {
+    createSpeedEstimator,
+    type UploadProgressEvent,
+} from "@/features/transcription/utils/uploadWithProgress";
 
 // Types
 interface FileWithType {
@@ -16,10 +25,29 @@ interface FileWithType {
     isVideo: boolean;
 }
 
-interface UploadProgress {
-    fileName: string;
-    status: "uploading" | "success" | "error";
-    error?: string;
+type UploadProgress = UploadProgressItem;
+
+// What a retry needs to re-send the same request.
+type UploadSource =
+    | { kind: "file"; file: File; isVideo: boolean }
+    | { kind: "multitrack"; files: File[]; aupFile: File; title: string };
+
+type UploadEntry = UploadProgressItem & { source: UploadSource };
+
+let entryCounter = 0;
+
+function newEntry(fileName: string, source: UploadSource): UploadEntry {
+    entryCounter += 1;
+    return {
+        id: `upload-${entryCounter}`,
+        fileName,
+        status: "uploading",
+        loaded: 0,
+        total: 0,
+        bytesPerSecond: null,
+        etaSeconds: null,
+        source,
+    };
 }
 
 interface GlobalUploadContextValue {
@@ -39,6 +67,9 @@ interface GlobalUploadContextValue {
     // State
     isUploading: boolean;
     uploadProgress: UploadProgress[];
+    retryUpload: (index: number) => Promise<void>;
+    dismissUpload: (index: number) => void;
+    dismissAllUploads: () => void;
     // For Dashboard to render its own progress bar
     isOnDashboard: boolean;
 }
@@ -50,15 +81,103 @@ const GlobalUploadContext = createContext<GlobalUploadContextValue | null>(
 export function GlobalUploadProvider({ children }: PropsWithChildren) {
     const { mutateAsync: uploadFile } = useAudioUpload();
     const { mutateAsync: uploadMultiTrack } = useMultiTrackUpload();
-    const { toast } = useToast();
     const location = useLocation();
 
     // Check if we're on the dashboard (home page)
     const isOnDashboard = location.pathname === "/" || location.pathname === "";
 
     // Upload state
-    const [uploadProgress, setUploadProgress] = useState<UploadProgress[]>([]);
-    const [isUploading, setIsUploading] = useState(false);
+    const [uploadEntries, setUploadEntries] = useState<UploadEntry[]>([]);
+    const uploadProgress: UploadProgress[] = uploadEntries;
+    const isUploading = uploadEntries.some((entry) => entry.status === "uploading");
+    const entriesRef = useRef<UploadEntry[]>([]);
+    entriesRef.current = uploadEntries;
+
+    const patchEntry = useCallback((id: string, patch: Partial<UploadEntry>) => {
+        setUploadEntries((prev) =>
+            prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry))
+        );
+    }, []);
+
+    // Runs one upload and keeps its entry up to date; never throws.
+    const runEntry = useCallback(
+        async (entry: UploadEntry) => {
+            const estimator = createSpeedEstimator();
+            patchEntry(entry.id, {
+                status: "uploading",
+                error: undefined,
+                loaded: 0,
+                total: 0,
+                bytesPerSecond: null,
+                etaSeconds: null,
+            });
+            const onProgress = ({ loaded, total }: UploadProgressEvent) => {
+                const { bytesPerSecond, etaSeconds } = estimator.add(loaded, total);
+                patchEntry(entry.id, { loaded, total, bytesPerSecond, etaSeconds });
+            };
+
+            try {
+                if (entry.source.kind === "file") {
+                    await uploadFile({
+                        file: entry.source.file,
+                        isVideo: entry.source.isVideo,
+                        onProgress,
+                    });
+                } else {
+                    await uploadMultiTrack({
+                        files: entry.source.files,
+                        aupFile: entry.source.aupFile,
+                        title: entry.source.title,
+                        onProgress,
+                    });
+                }
+                patchEntry(entry.id, { status: "success", bytesPerSecond: null, etaSeconds: null });
+            } catch (error) {
+                patchEntry(entry.id, {
+                    status: "error",
+                    bytesPerSecond: null,
+                    etaSeconds: null,
+                    error: error instanceof Error ? error.message : "Upload failed",
+                });
+            }
+        },
+        [patchEntry, uploadFile, uploadMultiTrack]
+    );
+
+    const addEntries = useCallback((entries: UploadEntry[]) => {
+        // Finished successes make room; running and failed items stay visible.
+        setUploadEntries((prev) => [
+            ...prev.filter((entry) => entry.status !== "success"),
+            ...entries,
+        ]);
+    }, []);
+
+    const retryUpload = useCallback(
+        async (index: number) => {
+            const entry = entriesRef.current[index];
+            if (!entry || entry.status !== "error") return;
+            await runEntry(entry);
+        },
+        [runEntry]
+    );
+
+    const dismissUpload = useCallback((index: number) => {
+        const entry = entriesRef.current[index];
+        if (!entry || entry.status === "uploading") return;
+        setUploadEntries((prev) => prev.filter((item) => item.id !== entry.id));
+    }, []);
+
+    const dismissAllUploads = useCallback(() => {
+        setUploadEntries((prev) => prev.filter((entry) => entry.status === "uploading"));
+    }, []);
+
+    // Auto-hide 3 seconds after everything succeeded; failures stay until dismissed.
+    useEffect(() => {
+        if (uploadEntries.length === 0) return;
+        if (!uploadEntries.every((entry) => entry.status === "success")) return;
+        const timer = setTimeout(() => setUploadEntries([]), 3000);
+        return () => clearTimeout(timer);
+    }, [uploadEntries]);
 
     // Multi-track dialog state
     const [isMultiTrackDialogOpen, setIsMultiTrackDialogOpen] = useState(false);
@@ -82,143 +201,31 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
 
             if (processedFiles.length === 0) return;
 
-            setIsUploading(true);
-
-            // If on dashboard, use progress bar; otherwise use toasts
-            if (isOnDashboard) {
-                setUploadProgress(
-                    processedFiles.map((item) => ({
-                        fileName: item.file.name,
-                        status: "uploading",
-                    }))
-                );
-            } else {
-                toast({
-                    title: "Uploading...",
-                    description: `Uploading ${processedFiles.length} file(s)`,
-                });
-            }
-
-            let successCount = 0;
+            const entries = processedFiles.map((item) =>
+                newEntry(item.file.name, { kind: "file", file: item.file, isVideo: item.isVideo })
+            );
+            addEntries(entries);
 
             // Upload files sequentially
-            for (let i = 0; i < processedFiles.length; i++) {
-                const fileItem = processedFiles[i];
-                const file = fileItem.file;
-                const isVideo = fileItem.isVideo;
-
-                try {
-                    await uploadFile({ file, isVideo });
-
-                    if (isOnDashboard) {
-                        setUploadProgress((prev) =>
-                            prev.map((item, index) =>
-                                index === i
-                                    ? { ...item, status: "success", error: undefined }
-                                    : item
-                            )
-                        );
-                    }
-                    successCount++;
-                } catch (error) {
-                    if (isOnDashboard) {
-                        setUploadProgress((prev) =>
-                            prev.map((item, index) =>
-                                index === i
-                                    ? {
-                                        ...item,
-                                        status: "error",
-                                        error:
-                                            error instanceof Error
-                                                ? error.message
-                                                : "Upload failed",
-                                    }
-                                    : item
-                            )
-                        );
-                    } else {
-                        toast({
-                            title: "Upload Failed",
-                            description: `Failed to upload ${file.name}`,
-                        });
-                    }
-                }
-            }
-
-            setIsUploading(false);
-
-            // Show success toast if not on dashboard
-            if (!isOnDashboard && successCount > 0) {
-                toast({
-                    title: "Upload Complete",
-                    description: `Successfully uploaded ${successCount} file(s)`,
-                });
-            }
-
-            // Auto-hide progress after 3 seconds if all succeeded (for dashboard)
-            if (isOnDashboard && successCount === fileArray.length) {
-                setTimeout(() => setUploadProgress([]), 3000);
+            for (const entry of entries) {
+                await runEntry(entry);
             }
         },
-        [isOnDashboard, uploadFile, toast]
+        [addEntries, runEntry]
     );
 
     const handleMultiTrackUpload = useCallback(
         async (files: File[], aupFile: File, title: string) => {
-            setIsUploading(true);
-
-            if (isOnDashboard) {
-                setUploadProgress([
-                    {
-                        fileName: `${title} (${files.length} tracks)`,
-                        status: "uploading",
-                    },
-                ]);
-            } else {
-                toast({
-                    title: "Uploading Multi-Track...",
-                    description: `Uploading ${title} with ${files.length} tracks`,
-                });
-            }
-
-            try {
-                await uploadMultiTrack({ files, aupFile, title });
-
-                if (isOnDashboard) {
-                    setUploadProgress([
-                        {
-                            fileName: `${title} (${files.length} tracks)`,
-                            status: "success",
-                        },
-                    ]);
-                    setTimeout(() => setUploadProgress([]), 3000);
-                } else {
-                    toast({
-                        title: "Upload Complete",
-                        description: `Successfully uploaded ${title}`,
-                    });
-                }
-            } catch (error) {
-                if (isOnDashboard) {
-                    setUploadProgress([
-                        {
-                            fileName: `${title} (${files.length} tracks)`,
-                            status: "error",
-                            error:
-                                error instanceof Error ? error.message : "Upload failed",
-                        },
-                    ]);
-                } else {
-                    toast({
-                        title: "Upload Failed",
-                        description: `Failed to upload ${title}`,
-                    });
-                }
-            } finally {
-                setIsUploading(false);
-            }
+            const entry = newEntry(`${title} (${files.length} tracks)`, {
+                kind: "multitrack",
+                files,
+                aupFile,
+                title,
+            });
+            addEntries([entry]);
+            await runEntry(entry);
         },
-        [isOnDashboard, uploadMultiTrack, toast]
+        [addEntries, runEntry]
     );
 
     const openMultiTrackDialog = useCallback(() => {
@@ -255,12 +262,29 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
         handleRecordingComplete,
         isUploading,
         uploadProgress,
+        retryUpload,
+        dismissUpload,
+        dismissAllUploads,
         isOnDashboard,
     };
 
     return (
         <GlobalUploadContext.Provider value={value}>
             {children}
+
+            {/* Floating progress card on every route except the dashboard,
+                which renders the same panel inline */}
+            {!isOnDashboard && uploadProgress.length > 0 && (
+                <div className="fixed bottom-4 right-4 left-4 sm:left-auto z-[60] sm:w-[400px] max-w-[calc(100vw-2rem)]">
+                    <UploadProgressPanel
+                        items={uploadProgress}
+                        onRetry={retryUpload}
+                        onDismiss={dismissUpload}
+                        onDismissAll={dismissAllUploads}
+                        className="bg-[var(--bg-card)]"
+                    />
+                </div>
+            )}
 
             {/* Multi-track Upload Dialog (global) */}
             <MultiTrackUploadDialog
