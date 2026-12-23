@@ -39,5 +39,8 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.3.8"
+  },
+  "overrides": {
+    "postcss-selector-parser": "^6.1.6"
   }
 }
