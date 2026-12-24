@@ -4,7 +4,7 @@
 ########################
 # UI build stage
 ########################
-FROM node:20-alpine AS ui-builder
+FROM node:22-alpine AS ui-builder
 WORKDIR /web
 
 # Install deps and build web/frontend
@@ -20,7 +20,7 @@ RUN cd frontend \
 ########################
 # Go build stage
 ########################
-FROM golang:1.24-bookworm AS go-builder
+FROM golang:1.26-bookworm AS go-builder
 WORKDIR /src
 
 # Pre-cache modules

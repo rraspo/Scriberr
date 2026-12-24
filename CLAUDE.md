@@ -47,7 +47,8 @@ go build -o scriberr cmd/server/main.go
 ```
 
 The frontend requires Node.js and npm. The backend requires the Go toolchain
-declared by `go.mod` (Go 1.24 with the Go 1.24.4 toolchain). Do not install a
+declared by `go.mod` (Go 1.26 with the Go 1.26.12 toolchain; the image
+builds with `golang:1.26-bookworm`). Do not install a
 missing host toolchain as part of baseline verification.
 
 The orchestrator verifies the standard container build from the repository
